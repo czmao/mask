@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f6f3">
+  <title>拼豆工坊 · 照片马赛克</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="mosaic.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12m-4-4 4 4 4-4M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-brush" viewBox="0 0 24 24"><path d="m13.5 13.5 6.9-6.9a2.1 2.1 0 0 0-3-3l-6.9 6.9m3 3-3-3-2 2m5 1-2 2M4 20s5 1 7-2c.8-1.2.4-3.1-.7-4.2s-2.9-1.4-4.1-.5C3.8 15 5.7 17 4 20Z"/></symbol>
+    <symbol id="i-erase" viewBox="0 0 24 24"><path d="m10 20-6.2-6.2a2 2 0 0 1 0-2.8l7.2-7.2a2 2 0 0 1 2.8 0l6.4 6.4a2 2 0 0 1 0 2.8L13.2 20H10Zm-3-11 8 8m-2 3h7"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 5 5v2"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 6 5 5-5 5m5-5H10a5 5 0 0 0-5 5v2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 4-4 3 3 4-5 5 5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h7m4 0h5M4 17h4m4 0h8"/><circle cx="13" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="6" y="10" width="12" height="10" rx="2"/><path d="M8 10V8a4 4 0 0 1 8 0v2m-4 4v2"/></symbol>
+  </svg>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <div class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>拼豆工坊</div>
+      <span class="privacy"><svg class="icon"><use href="#i-lock"/></svg> 照片在本机处理</span>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <h1 id="title">把照片变成<span>一粒粒拼豆</span></h1>
+        <p>用带孔的立体拼豆覆盖照片，从原图拾取底色和重点色。</p>
+      </div>
+      <label class="upload button" for="file">
+        <svg class="icon"><use href="#i-upload"/></svg> 上传照片
+      </label>
+      <input class="file-input" id="file" type="file" accept="image/*" aria-label="上传照片">
+    </section>
+    <div class="workspace">
+      <section class="editor card" aria-label="照片画布">
+        <div class="toolbar">
+          <div class="toolset" aria-label="绘制工具">
+            <button type="button" class="button tool selected" id="brush" aria-pressed="true" title="笔刷 (B)"><svg class="icon"><use href="#i-brush"/></svg>笔刷</button>
+            <button type="button" class="button tool" id="erase" aria-pressed="false" title="擦除 (E)"><svg class="icon"><use href="#i-erase"/></svg>擦除</button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <button type="button" class="button icon-button" id="undo" aria-label="撤销" title="撤销 (Ctrl+Z)" disabled><svg class="icon"><use href="#i-undo"/></svg></button>
+            <button type="button" class="button icon-button" id="redo" aria-label="重做" title="重做 (Ctrl+Shift+Z)" disabled><svg class="icon"><use href="#i-redo"/></svg></button>
+          </div>
+          <button type="button" class="button tool compare" id="compare" aria-pressed="false" disabled><svg class="icon"><use href="#i-eye"/></svg><span>看原图</span></button>
+        </div>
+        <div class="stage" id="stage">
+          <div class="image-frame" id="frame" hidden>
+            <canvas id="preview" aria-label="拼豆效果预览"></canvas>
+            <div id="cursor" class="brush-cursor" hidden></div>
+          </div>
+          <div class="empty-state" id="empty">
+            <svg class="icon"><use href="#i-image"/></svg>
+            <p>将照片拖到这里</p>
+          </div>
+          <div class="drop-message" aria-hidden="true"><svg class="icon"><use href="#i-upload"/></svg> 松开以打开照片</div>
+        </div>
+        <div class="editor-footer">
+          <div class="photo-info"><svg class="icon"><use href="#i-image"/></svg><span id="photo-name">等待照片</span><span class="info-divider" id="info-divider" hidden></span><span id="photo-size"></span></div>
+          <button type="button" id="clear" class="text-button" disabled>清空涂抹</button>
+        </div>
+      </section>
+      <aside class="settings card" aria-labelledby="settings-title">
+        <div class="panel-heading">
+          <div class="panel-icon"><svg class="icon"><use href="#i-sliders"/></svg></div>
+          <h2 id="settings-title">拼豆设置</h2>
+          <button class="text-button" type="button" id="reset">恢复默认</button>
+        </div>
+        <div class="settings-body">
+          <fieldset>
+            <legend>覆盖方式</legend>
+            <div class="segments">
+              <label><input type="radio" name="scope" value="local" checked><span>局部涂抹</span></label>
+              <label><input type="radio" name="scope" value="full"><span>整张图片</span></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>取色风格</legend>
+            <div class="segments">
+              <label><input type="radio" name="style" value="ink" checked><span>参考 · 蓝墨</span></label>
+              <label><input type="radio" name="style" value="natural"><span>原图取色</span></label>
+            </div>
+          </fieldset>
+          <div class="control">
+            <label for="size">豆粒大小</label><output id="size-value" for="size">18</output>
+            <input type="range" id="size" min="9" max="36" value="18">
+          </div>
+          <div class="control">
+            <label for="accent">重点色强度</label><output id="accent-value" for="accent">65%</output>
+            <input type="range" id="accent" min="0" max="100" value="65">
+          </div>
+          <div class="control">
+            <label for="show-through">底图透出</label><output id="show-through-value" for="show-through">28%</output>
+            <input type="range" id="show-through" min="0" max="100" value="28">
+          </div>
+          <div class="control" id="brush-control">
+            <label for="brush-size">笔刷直径</label><output id="brush-size-value" for="brush-size">13%</output>
+            <input type="range" id="brush-size" min="2" max="45" value="13">
+          </div>
+          <div class="palette-row">
+            <span id="palette-label">拼豆色板</span>
+            <div id="palette" class="palette" role="list" aria-labelledby="palette-label"></div>
+          </div>
+        </div>
+        <div class="export-area">
+          <button class="button primary" id="download" type="button" disabled><svg class="icon"><use href="#i-download"/></svg>导出 PNG</button>
+        </div>
+      </aside>
+    </div>
+    <p class="notice" id="notice" role="status"></p>
+  </main>
+</body>
+</html>
