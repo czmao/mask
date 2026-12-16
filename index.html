@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f7f6f3">
   <title>拼豆工坊 · 照片马赛克</title>
   <link rel="stylesheet" href="styles.css">
+  <script defer src="assets/notebook.js"></script>
   <script defer src="mosaic.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -32,7 +33,7 @@
     <section class="intro" aria-labelledby="title">
       <div>
         <h1 id="title">把照片变成<span>一粒粒拼豆</span></h1>
-        <p>用带孔的立体拼豆覆盖照片，从原图拾取底色和重点色。</p>
+        <p>从照片拾取底色和重点色，铺成微微反光的圆环贴片。</p>
       </div>
       <label class="upload button" for="file">
         <svg class="icon"><use href="#i-upload"/></svg> 上传照片
@@ -84,8 +85,8 @@
           <fieldset>
             <legend>取色风格</legend>
             <div class="segments">
-              <label><input type="radio" name="style" value="ink" checked><span>参考 · 蓝墨</span></label>
-              <label><input type="radio" name="style" value="natural"><span>原图取色</span></label>
+              <label><input type="radio" name="style" value="natural" checked><span>原图取色</span></label>
+              <label><input type="radio" name="style" value="ink"><span>固定 · 蓝墨</span></label>
             </div>
           </fieldset>
           <div class="control">
@@ -95,6 +96,10 @@
           <div class="control">
             <label for="accent">重点色强度</label><output id="accent-value" for="accent">65%</output>
             <input type="range" id="accent" min="0" max="100" value="65">
+          </div>
+          <div class="control">
+            <label for="scatter">跳色幅度</label><output id="scatter-value" for="scatter">72%</output>
+            <input type="range" id="scatter" min="0" max="100" value="72" title="让重点色在邻近豆粒间错落分布">
           </div>
           <div class="control">
             <label for="show-through">底图透出</label><output id="show-through-value" for="show-through">28%</output>
