@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.9";
+  const version = "1.3.10";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
@@ -123,7 +123,7 @@
     return { width, height, pitch, cols: Math.ceil(width / pitch), rows: Math.ceil(height / pitch) };
   }
 
-  function sampleImage(image, grid) {
+  function* sampleImage(image, grid) {
     const { width, height, pitch, cols, rows } = grid;
     const canvas = makeCanvas(cols * DETAIL, rows * DETAIL);
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -134,6 +134,7 @@
 
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
+        if ((row * cols + col) % 16 === 0) yield;
         const pixels = [];
         const average = [0, 0, 0];
         const paper = [0, 0, 0];
@@ -753,16 +754,18 @@
     return best;
   }
 
-  function prepare(image, size, mode, accent, scatter, previous) {
+  function* prepareSteps(image, size, mode, accent, scatter, previous) {
     const grid = gridFor(image, size);
     const sameSampling = previous?.image === image && previous.size === size;
-    const cells = sameSampling ? previous.cells : sampleImage(image, grid);
+    const cells = sameSampling ? previous.cells : yield* sampleImage(image, grid);
     const lighting = sameSampling ? previous.lighting : estimateLighting(cells, grid);
     const cover = sameSampling ? previous.cover : prepareCover(cells, grid);
+    yield;
     const strength = accent / 100;
     const spread = scatter / 100;
     const arranged = sameSampling && previous.mode === mode && previous.scatter === scatter
       ? previous.arranged : arrangeColors(cells, grid, spread, mode);
+    yield;
     const common = { image, size, mode, scatter, grid, cells, arranged, lighting, cover };
     if (mode === "ink") {
       const appearance = arranged.map((cell, index) => {
@@ -785,6 +788,7 @@
     const bases = naturalPalette(baseColors, accentColors.length ? 8 : 15);
     const accents = naturalPalette(accentColors, baseColors.length ? 13 : 18);
     const palette = [...bases, ...accents];
+    yield;
     const appearance = colors.map((entry, cellIndex) => {
       if (!entry) return null;
       const index = entry.isAccent
@@ -800,7 +804,7 @@
     return { ...common, palette, appearance: spaceAccents(appearance, cells, grid, spread), focusFrom: bases.length };
   }
 
-  function render(target, prepared, mask, full, showThrough, renderer) {
+  function* renderSteps(target, prepared, mask, full, showThrough, renderer) {
     const { image, grid, cells, appearance, palette, scatter, lighting, cover } = prepared;
     const { width, height, pitch, cols, rows } = grid;
     const ctx = target.getContext("2d");
@@ -821,6 +825,7 @@
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const index = row * cols + col;
+        if (index % 8 === 0) yield;
         const tile = appearance[index];
         if (!tile || (!full && coverage[index * 4 + 3] < 54)) continue;
 
@@ -848,8 +853,22 @@
     return usage;
   }
 
+  function finishSteps(work) {
+    let step = work.next();
+    while (!step.done) step = work.next();
+    return step.value;
+  }
+
+  function prepare(...args) {
+    return finishSteps(prepareSteps(...args));
+  }
+
+  function render(...args) {
+    return finishSteps(renderSteps(...args));
+  }
+
   window.Mosaic = {
-    version, makeCanvas, prepare, render, luminance, rgb,
+    version, makeCanvas, prepare, render, prepareSteps, renderSteps, luminance, rgb,
     materialTools: {
       clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample,
       LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,

@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { version, makeCanvas, prepare, render, luminance, rgb } = window.Mosaic;
+  const { version, makeCanvas, prepareSteps, renderSteps, luminance, rgb } = window.Mosaic;
   const materials = window.MosaicMaterials;
   const defaultMaterial = materials.find(material => material.id === "beads" && material.renderer) ??
     materials.find(material => material.renderer);
@@ -20,13 +20,18 @@
   const showExportDialog = appleMobile && typeof ui["export-dialog"].showModal === "function";
   const saveByHolding = "长按下方图片，选择「存储到照片」。";
   const previewCacheLimit = 2;
+  const sliderSettleMs = 130;
+  const brushSettleMs = 45;
+  const workBudgetMs = 10;
+  const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
   let exportPreview = null;
   const state = {
     image: null, name: "", demo: false, scope: "local", mode: defaultMode, brush: "brush",
     material: defaultMaterial,
     original: false, history: [], redo: [], stroke: null, mask: null, maskCtx: null,
     maskRevision: 0, previewCache: new Map(),
-    prepared: null, prepareKey: "", renderId: 0, loadId: 0, exportBusy: false, cursor: null,
+    prepared: null, prepareKey: "", previewBuffer: null, previewRevision: 0, pendingPreview: null,
+    previewTimer: 0, loadId: 0, exportBusy: false, cursor: null,
   };
 
   function notice(message = "", isError = false) {
@@ -119,6 +124,8 @@
       state.demo = demo;
       state.prepared = null;
       state.previewCache.clear();
+      state.previewBuffer = null;
+      state.pendingPreview = null;
       updatePalette([], []);
       state.maskRevision = 0;
       state.original = false;
@@ -143,7 +150,7 @@
       ui["info-divider"].hidden = false;
       fitCanvas();
       refreshButtons();
-      scheduleRender(true);
+      scheduleRender();
       notice(demo ? "可在示例上试涂，也可以上传自己的照片。" : "照片已打开，可切换到局部涂抹，只覆盖你画过的位置。");
       if (!demo) URL.revokeObjectURL(url);
     };
@@ -175,14 +182,28 @@
     return { size, mode, accent, scatter, showThrough, full, key };
   }
 
-  function getPrepared({ size, mode, accent, scatter }) {
-    // 切换材质会重绘画布，继续使用这组照片取色和排布。
+  function* prepareEffect({ size, mode, accent, scatter }, image = state.image) {
+    // 切换材质和覆盖范围时，共用这组照片取色和排布。
     const key = [size, mode, accent, scatter].join("/");
-    if (!state.prepared || state.prepareKey !== key) {
-      state.prepared = prepare(state.image, size, mode, accent, scatter, state.prepared);
+    if (state.prepared?.image === image && state.prepareKey === key) return state.prepared;
+    const prepared = yield* prepareSteps(image, size, mode, accent, scatter, state.prepared);
+    if (state.image === image) {
+      state.prepared = prepared;
       state.prepareKey = key;
     }
-    return state.prepared;
+    return prepared;
+  }
+
+  async function runWork(work, isCurrent = () => true) {
+    // 计算一小段就交还主线程，浏览器可以继续绘制控件、处理输入和播放等待动画。
+    while (isCurrent()) {
+      const until = performance.now() + workBudgetMs;
+      do {
+        const step = work.next();
+        if (step.done) return step.value;
+      } while (performance.now() < until);
+      await nextFrame();
+    }
   }
 
   function setupMaterials() {
@@ -282,14 +303,13 @@
         button.append(name);
         button.addEventListener("click", () => {
           finishStroke();
-          const changed = state.material !== material;
           state.material = material;
           state.original = false;
           syncSelection();
           panel.open = false;
           summary.focus({ preventScroll: true });
           refreshButtons();
-          scheduleRender(changed);
+          scheduleRender();
         });
         list.append(button);
         options.push({ material, button });
@@ -351,7 +371,7 @@
     ui.palette.replaceChildren(...swatches);
   }
 
-  function effectFrame(settings) {
+  function* effectFrame(settings) {
     const cache = state.previewCache;
     const hit = cache.get(settings.key);
     if (hit) {
@@ -360,52 +380,71 @@
       return hit;
     }
 
-    let canvas;
-    // 只留最近两张效果帧，连续拖动或绘制时回收旧画布，避免缓存随操作增长。
+    const prepared = yield* prepareEffect(settings);
+    const canvas = state.previewBuffer ??= makeCanvas(ui.preview.width, ui.preview.height);
+    const usage = yield* renderSteps(canvas, prepared, state.mask, settings.full,
+      settings.showThrough, state.material.renderer);
+    const frame = { canvas, palette: prepared.palette, usage, focusFrom: prepared.focusFrom };
+    // 新图完成后才替换缓存，取消中途任务时仍能复用上一帧和工作画布。
     if (cache.size >= previewCacheLimit) {
       const [oldestKey, oldest] = cache.entries().next().value;
       cache.delete(oldestKey);
-      canvas = oldest.canvas;
+      state.previewBuffer = oldest.canvas;
     } else {
-      canvas = makeCanvas(ui.preview.width, ui.preview.height);
+      state.previewBuffer = null;
     }
-    const prepared = getPrepared(settings);
-    const usage = render(canvas, prepared, state.mask, settings.full,
-      settings.showThrough, state.material.renderer);
-    const frame = { canvas, palette: prepared.palette, usage, focusFrom: prepared.focusFrom };
     cache.set(settings.key, frame);
     return frame;
   }
 
-  function renderPreview() {
-    state.renderId = 0;
+  function showPreviewProgress(busy) {
+    ui["preview-progress"].hidden = !busy;
+    if (busy) ui.preview.setAttribute("aria-busy", "true");
+    else ui.preview.removeAttribute("aria-busy");
+  }
+
+  async function renderPreview(revision) {
+    const isCurrent = () => revision === state.previewRevision;
+    if (!isCurrent()) return;
     try {
-      const frame = state.original ? null : effectFrame(effectSettings());
+      const frame = state.original ? null : await runWork(effectFrame(effectSettings()), isCurrent);
+      if (!isCurrent()) return;
       const { width, height } = ui.preview;
       const ctx = ui.preview.getContext("2d");
       ctx.clearRect(0, 0, width, height);
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(frame?.canvas ?? state.image, 0, 0, width, height);
       if (frame) updatePalette(frame.palette, frame.usage, frame.focusFrom);
+    } catch {
+      if (isCurrent()) notice("预览生成失败，请调整设置后重试。", true);
     } finally {
-      ui["preview-progress"].hidden = true;
-      ui.preview.removeAttribute("aria-busy");
+      if (isCurrent()) {
+        state.pendingPreview = null;
+        showPreviewProgress(false);
+      }
     }
   }
 
-  function scheduleRender(showProgress = false) {
+  function scheduleRender(delay = 0) {
     if (!state.image) return;
-    if (showProgress && !state.previewCache.has(effectSettings().key)) {
-      cancelAnimationFrame(state.renderId);
-      ui["preview-progress"].hidden = false;
-      ui.preview.setAttribute("aria-busy", "true");
-      // 先让浏览器画出新的选项和等待提示，再开始消耗时间的材质渲染。
-      state.renderId = requestAnimationFrame(() => {
-        state.renderId = requestAnimationFrame(renderPreview);
-      });
-    } else if (!state.renderId) {
-      state.renderId = requestAnimationFrame(renderPreview);
-    }
+    const key = state.original ? "original" : effectSettings().key;
+    if (key === state.pendingPreview && (!state.previewTimer || delay)) return;
+    const revision = ++state.previewRevision;
+    state.pendingPreview = key;
+    clearTimeout(state.previewTimer);
+    state.previewTimer = 0;
+    const busy = !state.original && !state.previewCache.has(key);
+    showPreviewProgress(busy);
+
+    const start = async () => {
+      state.previewTimer = 0;
+      await nextFrame();
+      // 未缓存的效果先显示控件和等待标记，再计算当前配置。过期结果不会替换画布。
+      if (busy) await nextFrame();
+      await renderPreview(revision);
+    };
+    if (busy && delay) state.previewTimer = setTimeout(start, delay);
+    else start();
   }
 
   function renderCursor() {
@@ -444,6 +483,8 @@
     ui.compare.title = compareLabel;
     ui.compare.querySelector("use").setAttribute("href", state.original ? "#i-eye-off" : "#i-eye");
     ui.download.disabled = !state.image || state.exportBusy;
+    if (state.exportBusy) ui.download.setAttribute("aria-busy", "true");
+    else ui.download.removeAttribute("aria-busy");
     renderCursor();
   }
 
@@ -493,7 +534,7 @@
       for (const sample of events) points.push(location(sample));
       if (!events.length) points.push(state.cursor);
       paintPath(state.stroke, start);
-      scheduleRender();
+      scheduleRender(brushSettleMs);
     }
     renderCursor();
   });
@@ -557,7 +598,7 @@
         state.mode = input.value;
       }
       refreshButtons();
-      scheduleRender();
+      if (!state.original) scheduleRender();
     });
   }
 
@@ -574,7 +615,7 @@
   for (const id of sliderIds) {
     ui[id].addEventListener("input", () => {
       updateSliders();
-      if (id !== "brush-size") scheduleRender();
+      if (id !== "brush-size" && !state.original) scheduleRender(sliderSettleMs);
     });
   }
 
@@ -583,7 +624,7 @@
     selectRadio("style", defaultMode);
     state.mode = defaultMode;
     updateSliders();
-    scheduleRender();
+    if (!state.original) scheduleRender();
   }
   ui.reset.addEventListener("click", restoreSettings);
 
@@ -661,7 +702,7 @@
     ui.download.focus();
   });
 
-  ui.download.addEventListener("click", () => {
+  ui.download.addEventListener("click", async () => {
     const [width, height] = scaledSize(4096);
     const stem = state.demo ? "示例" : state.name.replace(/\.[^.]+$/, "");
     const filename = stem + "-马赛克.png";
@@ -688,9 +729,16 @@
         cached.toBlob(done, "image/png");
         return;
       }
+      const image = state.image;
+      const { renderer } = state.material;
+      // 导出采用点按时的照片、设置和涂抹，后续操作可以继续更新预览。
+      const mask = settings.full ? null : makeCanvas(state.mask.width, state.mask.height);
+      if (mask) mask.getContext("2d").drawImage(state.mask, 0, 0);
+      await nextFrame();
+      await nextFrame();
+      const prepared = await runWork(prepareEffect(settings, image));
       const exportCanvas = makeCanvas(width, height);
-      render(exportCanvas, getPrepared(settings), state.mask, settings.full,
-        settings.showThrough, state.material.renderer);
+      await runWork(renderSteps(exportCanvas, prepared, mask, settings.full, settings.showThrough, renderer));
       exportCanvas.toBlob(done, "image/png");
     } catch {
       done(null);
