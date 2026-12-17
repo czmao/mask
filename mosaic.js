@@ -1,10 +1,17 @@
 (() => {
   "use strict";
 
+  const version = "1.1.5";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
     [143, 146, 181], [77, 85, 149], [34, 44, 112],
+  ];
+  const PIGMENT_VARIANTS = [
+    [0, .025, .086], [0, .045, -.075],
+    [.13, -.030, .049], [-.13, .035, .053],
+    [.12, .075, -.052], [-.12, -.07, -.061],
+    [.07, -.095, .098], [-.07, .095, -.096],
   ];
   const sprites = new Map();
   const coverLayers = new WeakMap();
@@ -13,6 +20,7 @@
   const mix = (a, b, value) => a.map((channel, index) => lerp(channel, b[index], value));
   const luminance = ([r, g, b]) => .213 * r + .715 * g + .072 * b;
   const rgb = (color) => "rgb(" + color.map(Math.round).join(",") + ")";
+  const spriteTone = color => color.map(channel => Math.min(255, Math.round(channel / 4) * 4));
 
   function hsv([r, g, b]) {
     const high = Math.max(r, g, b);
@@ -118,6 +126,8 @@
         const mean = average.map(value => value / totalAlpha);
         const lightTone = paper.map(value => value / paperWeight);
         const light = luminance(lightTone);
+        // Normalize pigment evidence for the local exposure without brightening the sampled pigment.
+        const exposure = clamp(198 / Math.max(light, 78), 1, 2.25);
         let ink = 0;
         let strongest = null;
         let bestSignal = 0;
@@ -125,16 +135,18 @@
         for (const sample of pixels) {
           const [r, g, b] = sample.pixel;
           const difference = light - sample.light;
-          const blue = clamp((Math.max(b - r + 3, b - g - 1) - 1) / 36);
-          ink += blue * clamp((difference - 6) / 76) * sample.alpha;
           const color = hsv(sample.pixel);
+          const reliability = ease((color.chroma - 7) / 11);
+          const blue = clamp((Math.max(b - r + 3, b - g - 1) - 1) * exposure / 36);
+          ink += blue * clamp((difference - 6) * exposure / 76) * reliability * sample.alpha;
           const opponentChange = Math.max(
             Math.abs((r - g) - (paperR - paperG)),
             Math.abs((b - g) - (paperB - paperG)),
             Math.abs((r - b) - (paperR - paperB)),
           );
           const signal = ease((color.saturation - .21) / .43) *
-            ease((color.chroma - 16) / 52) * ease((opponentChange - 9) / 57) * sample.alpha;
+            ease((color.chroma * exposure - 16) / 52) *
+            ease((opponentChange * exposure - 9) / 57) * reliability * sample.alpha;
           sample.hue = color.hue;
           sample.signal = signal;
           if (signal > bestSignal) {
@@ -159,10 +171,13 @@
           }
         }
 
+        const pigmentCoverage = coverage / totalAlpha;
+        const highlightInk = ease((light - 174) / 53) *
+          ease((pigmentCoverage - .004) / .023) * ease((bestSignal - .16) / .39);
         cells.push({
-          mean, paper: lightTone, ink: ink / totalAlpha,
+          mean, paper: lightTone, exposure, ink: ink / totalAlpha,
           alpha: Math.min(1, totalAlpha / (DETAIL * DETAIL / 6)),
-          coverage: coverage / totalAlpha,
+          coverage: pigmentCoverage, highlightInk,
           focus: focusWeight ? focus.map(value => value / focusWeight) : mean,
         });
       }
@@ -340,11 +355,16 @@
       const localAmount = local * (fade ? lightBreak : lerp(1, density, spread));
       const spill = ease((rhythm - (.705 - .19 * spread)) / .36);
       const drift = borrowed * spill * spread;
-      const movesColor = drift > localAmount * 1.12 && local < borrowed * .83;
+      const anchor = mode === "natural" ? cell.highlightInk : 0;
+      const movesColor = anchor < .24 && drift > localAmount * 1.12 && local < borrowed * .83;
+      const exposureRatio = movesColor
+        ? clamp((surface + 8) / (luminance(donor.paper) + 8), .65, 1.35) : 1;
       return {
         ...cell,
         [channel]: movesColor ? drift : localAmount,
-        focus: movesColor ? donor.focus : cell.focus,
+        focus: movesColor ? donor.focus.map(value => clamp(value * exposureRatio, 0, 255)) : cell.focus,
+        highlightInk: movesColor ? 0 : anchor,
+        faintPigment: fade && !movesColor && rhythm > .14 ? ease((local - .012) / .070) * spread : 0,
         finish: random(col, row, 51),
       };
     });
@@ -373,6 +393,10 @@
       const tint = level < 2 ? .62 : level < 4 ? .24 : .05;
       color = mix(INK[level], cell.paper, tint);
     }
+    if (level >= 2) {
+      const shade = 1 - .24 * ease((cell.exposure - 1) / 1.25);
+      color = color.map(channel => channel * shade);
+    }
     return { color, index: level, opacity: level < 2 ? .83 : .97 };
   }
 
@@ -380,18 +404,20 @@
     const base = hsv(cell.mean);
     const focus = hsv(cell.focus);
     const evidence = cell.coverage * (.76 + .60 * strength);
-    const amount = clamp(ease((evidence - .006) / .063) * strength * 1.62);
-    const baseStrength = strength * ease((base.saturation - .27) / .42) * ease((base.chroma - 24) / 46);
+    const amount = clamp(Math.max(ease((evidence - .006) / .063) * 1.62,
+      (cell.faintPigment ?? 0) * .42, cell.highlightInk * .86) * strength);
+    const baseStrength = strength * ease((base.saturation - .27) / .42) *
+      ease((base.chroma * cell.exposure - 24) / 46);
     const baseSaturation = base.saturation + (1 - base.saturation) * baseStrength * .16;
     const baseValue = base.value + (1 - base.value) * (.025 + baseStrength * .11);
     const liftedSaturation = focus.saturation + (1 - focus.saturation) * strength * .39;
-    const liftedValue = focus.value + (1 - focus.value) * strength * .22;
+    const liftedValue = focus.value + (1 - focus.value) * strength * (.22 / Math.sqrt(cell.exposure));
     const color = amount > .10
-      ? fromHsv(focus.hue, lerp(baseSaturation, liftedSaturation, Math.pow(amount, .76)),
-        lerp(baseValue, liftedValue, amount))
+      ? fromHsv(focus.hue, lerp(baseSaturation, liftedSaturation, Math.pow(amount, .66)),
+        lerp(baseValue, liftedValue, Math.pow(amount, .74)))
       : fromHsv(base.hue, baseSaturation, baseValue);
     const result = hsv(color);
-    const isAccent = result.saturation > .33 && result.chroma > 31;
+    const isAccent = result.saturation > .33 && result.chroma > 13 && result.chroma * cell.exposure > 31;
     if (!spread) return { color, isAccent };
     if (!isAccent) return { color: pearlTone(color, spread, cell.finish), isAccent };
     const swing = (cell.finish - .5) * spread;
@@ -467,6 +493,46 @@
     return bestIndex;
   }
 
+  function separateNeighborTone(color, left, above, spread, level, col, row) {
+    if (!left && !above) return color;
+    const shade = 1 - level / (LIGHT_SCENE_LEVELS - 1);
+    const distance = (a, b) => .88 * (a[0] - b[0]) ** 2 + 1.30 * (a[1] - b[1]) ** 2 +
+      .82 * (a[2] - b[2]) ** 2;
+    const clearance = candidate => {
+      const shown = spriteTone(candidate);
+      return Math.min(left ? distance(shown, left) : Infinity, above ? distance(shown, above) : Infinity);
+    };
+    const minimum = ((24 + 6 * shade) * spread) ** 2;
+    let best = color;
+    let bestClearance = clearance(color);
+    if (bestClearance >= minimum) return color;
+
+    const { hue, saturation, value, chroma } = hsv(color);
+    const lightness = luminance(color);
+    const lightFloor = lightness < 112 ? 0 : lightness < 184 ? 112 : 184;
+    const lightCeiling = lightness < 112 ? 112 : lightness < 184 ? 184 : 255;
+    const colorShift = spread * ease(chroma / 48);
+    const tintShift = colorShift * (1 + .34 * shade);
+    const valueShift = spread * (1 + .26 * shade);
+    const start = Math.floor(random(col, row, 141) * PIGMENT_VARIANTS.length);
+    for (let i = 0; i < PIGMENT_VARIANTS.length; i++) {
+      const [h, s, v] = PIGMENT_VARIANTS[(start + i) % PIGMENT_VARIANTS.length];
+      const shifted = fromHsv((hue + h * tintShift + 6) % 6,
+        clamp(saturation + s * tintShift), clamp(value + v * valueShift));
+      const shiftedLight = luminance(shifted);
+      const allowedLight = clamp(shiftedLight, lightFloor, lightCeiling);
+      const candidate = shiftedLight === allowedLight ? shifted
+        : mix(color, shifted, (allowedLight - lightness) / (shiftedLight - lightness));
+      const gap = clearance(candidate);
+      if (gap >= minimum) return candidate;
+      if (gap > bestClearance) {
+        best = candidate;
+        bestClearance = gap;
+      }
+    }
+    return best;
+  }
+
   function prepare(image, size, mode, accent, scatter, previous) {
     const grid = gridFor(image, size);
     const sameSampling = previous?.image === image && previous.size === size;
@@ -483,6 +549,7 @@
         if (!cell) return null;
         const spot = inkAppearance(cell, strength, index);
         if (spot.index < 2) spot.color = pearlTone(spot.color, spread, cell.finish);
+        spot.isAccent = spot.index >= 2;
         return spot;
       }) };
     }
@@ -501,17 +568,21 @@
       const index = entry.isAccent
         ? bases.length + closestColor(entry.color, accents)
         : closestColor(entry.color, bases);
-      const color = palette[index];
+      const exposure = cells[cellIndex].exposure;
+      const pigmentWeight = Math.max(.29 * ease((exposure - 1) / .85), .22 * arranged[cellIndex].highlightInk);
+      const color = entry.isAccent
+        ? mix(palette[index], entry.color, pigmentWeight) : palette[index];
       const opacity = entry.isAccent ? .99 : lerp(.88, .73 + arranged[cellIndex].finish * .22, spread);
-      return { index, color, opacity };
+      return { index, color, opacity, isAccent: entry.isAccent };
     });
     return { ...common, palette, appearance, focusFrom: bases.length };
   }
 
-  function beadSprite(color, variant, { level, bearing }, pearl) {
-    const pigment = color.map(channel => Math.min(255, Math.round(channel / 4) * 4));
+  function beadSprite(color, variant, { level, bearing }, pearl, isAccent) {
+    const pigment = spriteTone(color);
     const direction = (bearing + 16) % 16;
-    const key = pigment.join(",") + "/" + variant + "/" + level + "/" + direction + "/" + Number(pearl);
+    const finish = pearl ? "pearl" : isAccent ? "pigment" : "neutral";
+    const key = pigment.join(",") + "/" + variant + "/" + level + "/" + direction + "/" + finish;
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size >= 1200) sprites.delete(sprites.keys().next().value);
 
@@ -525,6 +596,8 @@
     const angle = direction * LIGHT_ANGLE_STEP;
     const beam = ease((illumination - .34) / .66);
     const tone = pearl ? mix(pigment, [249, 251, 252], .09 + beam * .59) : pigment;
+    const pale = ease((luminance(tone) - 152) / 94);
+    const faceTone = mix(tone, [28, 25, 32], .055 * pale * beam);
     const glint = clamp((.34 + variant * .055) * (.76 + illumination * .45) +
       beam * (pearl ? .23 : .10));
 
@@ -536,12 +609,14 @@
       return path;
     }
 
-    ctx.fillStyle = "#2117252d";
-    ctx.shadowColor = "#2d203c60";
-    ctx.shadowBlur = 2.8;
+    const transmittedShade = mix(tone, [46, 39, 49], .78).map(Math.round).join(",");
+    ctx.fillStyle = "rgba(" + transmittedShade + ", " + (.12 + beam * .09) + ")";
+    ctx.shadowColor = "rgba(" + transmittedShade + ", " + (.27 + beam * .20) + ")";
+    ctx.shadowBlur = lerp(2.9, 2.0, beam);
     const shadowDirection = DEFAULT_LIGHT_ANGLE + angle + Math.PI;
-    ctx.shadowOffsetX = Math.cos(shadowDirection) * 1.45;
-    ctx.shadowOffsetY = Math.sin(shadowDirection) * 1.45;
+    const shadowLength = lerp(1.25, 1.90, beam);
+    ctx.shadowOffsetX = Math.cos(shadowDirection) * shadowLength;
+    ctx.shadowOffsetY = Math.sin(shadowDirection) * shadowLength;
     ctx.fill(ring(x, y, outer, inner + 1.05));
     ctx.shadowColor = "transparent";
 
@@ -556,9 +631,9 @@
 
     const faceShape = ring(x, y, outer - .55, inner + 1.18);
     const face = ctx.createLinearGradient(16, 13, 53, 57);
-    face.addColorStop(0, rgb(mix(tone, [250, 253, 255], .055 + glint * .10)));
-    face.addColorStop(.53, rgb(tone));
-    face.addColorStop(1, rgb(mix(tone, [24, 21, 39], .12)));
+    face.addColorStop(0, rgb(mix(faceTone, [250, 253, 255], .055 + glint * .10)));
+    face.addColorStop(.53, rgb(faceTone));
+    face.addColorStop(1, rgb(mix(faceTone, [24, 21, 39], .12 + beam * .025)));
     ctx.fillStyle = face;
     ctx.fill(faceShape);
 
@@ -569,16 +644,17 @@
     ctx.scale(1, .27 + (variant % 3) * .06);
     const reflection = ctx.createRadialGradient(0, 0, 0, 0, 0, 24);
     const reflectedLight = variant % 3 === 0 ? "235, 245, 255" : "255, 253, 245";
-    reflection.addColorStop(0, "rgba(" + reflectedLight + ", " + glint + ")");
-    reflection.addColorStop(.34, "rgba(" + reflectedLight + ", " + glint * .72 + ")");
-    reflection.addColorStop(.73, "rgba(" + reflectedLight + ", " + glint * .30 + ")");
+    const faceGlint = glint * (isAccent ? .84 : 1);
+    reflection.addColorStop(0, "rgba(" + reflectedLight + ", " + faceGlint + ")");
+    reflection.addColorStop(.34, "rgba(" + reflectedLight + ", " + faceGlint * .72 + ")");
+    reflection.addColorStop(.73, "rgba(" + reflectedLight + ", " + faceGlint * .30 + ")");
     reflection.addColorStop(1, "rgba(" + reflectedLight + ", 0)");
     ctx.fillStyle = reflection;
     ctx.fillRect(-24, -24, 48, 48);
     ctx.restore();
 
     const innerEdge = ctx.createLinearGradient(28, 22, 42, 47);
-    innerEdge.addColorStop(0, rgb(mix(tone, [24, 19, 34], .45)));
+    innerEdge.addColorStop(0, rgb(mix(tone, [24, 19, 34], .45 + beam * .055)));
     innerEdge.addColorStop(.54, rgb(mix(tone, [35, 27, 48], .18)));
     innerEdge.addColorStop(1, rgb(mix(tone, [248, 252, 255], .25 + illumination * .26)));
     ctx.fillStyle = innerEdge;
@@ -622,26 +698,39 @@
     const dx = pitch * target.width / width;
     const dy = pitch * target.height / height;
     const usage = Array(palette.length).fill(0);
+    const previousRow = Array(cols).fill(null);
     const variation = scatter / 100;
     const transparency = showThrough / 100;
     const faceOpacity = 1 - .59 * transparency;
     drawCover(ctx, cover, full ? null : mask, cols * dx, rows * dy, 1 - transparency);
 
     for (let row = 0; row < rows; row++) {
+      let leftTone = null;
       for (let col = 0; col < cols; col++) {
         const index = row * cols + col;
         const material = appearance[index];
-        if (!material || (!full && coverage[index * 4 + 3] < 54)) continue;
+        if (!material || (!full && coverage[index * 4 + 3] < 54)) {
+          previousRow[col] = leftTone = null;
+          continue;
+        }
 
+        const color = material.color;
+        const pureWhite = Math.min(...color) >= 235 && Math.max(...color) - Math.min(...color) <= 11;
+        const light = lighting[index];
+        const tone = !pureWhite && variation
+          ? separateNeighborTone(color, leftTone, previousRow[col], variation, light.level, col, row)
+          : color;
+        previousRow[col] = leftTone = pureWhite ? null : spriteTone(tone);
         const jitter = (random(col, row, 92) * 4294967296) >>> 0;
         const offsetX = ((jitter & 15) / 15 - .5) * (.045 + variation * .072);
         const offsetY = (((jitter >>> 4) & 15) / 15 - .5) * (.045 + variation * .06);
         const size = 1.215 + ((jitter >>> 8) & 7) * .012;
         const tilt = 1 - ((jitter >>> 17) & 7) / 7 * .048;
-        const pigment = hsv(material.color);
-        const pearl = ((jitter >>> 22) & 31) < 5 && pigment.saturation < .32 && pigment.value > .57;
+        const pigment = hsv(tone);
+        const pearl = !material.isAccent && ((jitter >>> 22) & 31) < 5 &&
+          pigment.saturation < .32 && pigment.value > .57;
         ctx.globalAlpha = material.opacity * cells[index].alpha * faceOpacity;
-        ctx.drawImage(beadSprite(material.color, (jitter >>> 14) % 8, lighting[index], pearl),
+        ctx.drawImage(beadSprite(tone, (jitter >>> 14) % 8, light, pearl, material.isAccent),
           (col + .5 + offsetX - size * .5) * dx, (row + .5 + offsetY - size * tilt * .5) * dy,
           dx * size, dy * size * tilt);
         usage[material.index]++;
@@ -652,5 +741,5 @@
     return usage;
   }
 
-  window.BeadMosaic = { makeCanvas, prepare, render, luminance, rgb };
+  window.BeadMosaic = { version, makeCanvas, prepare, render, luminance, rgb };
 })();

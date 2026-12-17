@@ -1,15 +1,15 @@
 (() => {
   "use strict";
 
-  const { makeCanvas, prepare, render, luminance, rgb } = window.BeadMosaic;
+  const { version, makeCanvas, prepare, render, luminance, rgb } = window.BeadMosaic;
+  const sliderIds = ["size", "accent", "scatter", "show-through", "brush-size"];
   const byId = id => document.getElementById(id);
   const ui = Object.fromEntries([
     "preview", "stage", "frame", "cursor", "empty", "file", "brush", "erase", "undo", "redo",
     "compare", "clear", "reset", "download", "notice", "photo-name", "photo-size",
-    "info-divider", "palette", "size", "accent", "scatter", "show-through", "brush-size",
+    "info-divider", "palette", "app-version", ...sliderIds,
     "export-dialog", "export-hint", "export-preview", "share-image", "save-file",
   ].map(id => [id, byId(id)]));
-  const defaults = { size: 18, accent: 65, scatter: 72, "show-through": 28, "brush-size": 13 };
   const defaultMode = "natural";
   const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -355,7 +355,7 @@
   }
 
   function updateSliders() {
-    for (const id of Object.keys(defaults)) {
+    for (const id of sliderIds) {
       const input = ui[id];
       const progress = (Number(input.value) - Number(input.min)) / (Number(input.max) - Number(input.min));
       input.style.setProperty("--fill", progress * 100 + "%");
@@ -365,14 +365,15 @@
     scheduleRender();
   }
 
-  for (const id of Object.keys(defaults)) ui[id].addEventListener("input", updateSliders);
+  for (const id of sliderIds) ui[id].addEventListener("input", updateSliders);
 
-  ui.reset.addEventListener("click", () => {
-    for (const [id, value] of Object.entries(defaults)) ui[id].value = value;
+  function restoreSettings() {
+    for (const id of sliderIds) ui[id].value = ui[id].defaultValue;
     selectRadio("style", defaultMode);
     state.mode = defaultMode;
     updateSliders();
-  });
+  }
+  ui.reset.addEventListener("click", restoreSettings);
 
   ui.file.addEventListener("change", () => {
     openFile(ui.file.files[0]);
@@ -497,7 +498,8 @@
 
   new ResizeObserver(fitCanvas).observe(ui.stage);
   if (showExportDialog) ui.download.setAttribute("aria-haspopup", "dialog");
-  updateSliders();
+  ui["app-version"].textContent = version ? "v" + version : "版本未识别";
+  restoreSettings();
   refreshButtons();
   if (window.BeadDemo) loadImage(window.BeadDemo, "窗光下的手写示例", true);
 })();

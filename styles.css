@@ -24,6 +24,8 @@ button:disabled { opacity: .37; }
 .site-header { background: #fcfbf9; border-bottom: 1px solid #eae6e2; }
 .header-inner { height: 67px; display: flex; justify-content: space-between; align-items: center; }
 .wordmark { display: flex; align-items: center; gap: 11px; font-weight: 800; font-size: 19px; letter-spacing: .055em; }
+.app-version { color: var(--purple-deep); background: var(--tint); padding: 3px 6px; border-radius: 5px; font: 600 11px/1.2 ui-monospace, Consolas, monospace; white-space: nowrap; }
+.app-version:empty { display: none; }
 .brand-mark { width: 36px; height: 36px; display: grid; place-content: center; grid-template-columns: repeat(2, 8px); gap: 3px; border-radius: 11px; background: #e9defa; transform: rotate(-8deg); }
 .brand-mark i { width: 8px; height: 8px; border: 2.65px solid #7552cb; border-radius: 50%; box-shadow: inset 0 1px 0 #5739a4; }
 .brand-mark i:nth-child(2) { border-color: #ae93e3; }
@@ -133,6 +135,10 @@ legend { margin-bottom: 7px; }
   .stage { min-height: clamp(320px, 60vw, 510px); }
 }
 @media (max-width: 370px) {
+  .header-inner { gap: 8px; }
+  .wordmark { gap: 7px; font-size: 17px; letter-spacing: .025em; white-space: nowrap; }
+  .brand-mark { width: 32px; height: 32px; }
+  .privacy { font-size: 11px; gap: 3px; }
   .tool { padding-inline: 6px; gap: 4px; }
   .toolbar { padding-inline: 7px; }
   .toolbar-divider { margin-inline: 1px; }

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f6f3">
   <title>拼豆工坊 · 照片马赛克</title>
-  <link rel="stylesheet" href="styles.css">
-  <script defer src="assets/notebook.js"></script>
-  <script defer src="mosaic.js"></script>
-  <script defer src="app.js"></script>
+  <link rel="stylesheet" href="styles.css?v=1.1.5">
+  <script defer src="assets/notebook.js?v=1.1.5"></script>
+  <script defer src="mosaic.js?v=1.1.5"></script>
+  <script defer src="app.js?v=1.1.5"></script>
 </head>
 <body>
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -25,7 +25,7 @@
   </svg>
   <header class="site-header">
     <div class="shell header-inner">
-      <div class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>拼豆工坊</div>
+      <div class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>拼豆工坊<span class="app-version" id="app-version" title="当前渲染版本"></span></div>
       <span class="privacy"><svg class="icon"><use href="#i-lock"/></svg> 照片在本机处理</span>
     </div>
   </header>
@@ -90,24 +90,24 @@
             </div>
           </fieldset>
           <div class="control">
-            <label for="size">豆粒大小</label><output id="size-value" for="size">18</output>
-            <input type="range" id="size" min="9" max="36" value="18">
+            <label for="size">豆粒大小</label><output id="size-value" for="size">15</output>
+            <input type="range" id="size" min="9" max="36" value="15">
           </div>
           <div class="control">
-            <label for="accent">重点色强度</label><output id="accent-value" for="accent">65%</output>
-            <input type="range" id="accent" min="0" max="100" value="65">
+            <label for="accent">重点色强度</label><output id="accent-value" for="accent">84%</output>
+            <input type="range" id="accent" min="0" max="100" value="84">
           </div>
           <div class="control">
-            <label for="scatter">跳色幅度</label><output id="scatter-value" for="scatter">72%</output>
-            <input type="range" id="scatter" min="0" max="100" value="72" title="让重点色在邻近豆粒间错落分布">
+            <label for="scatter">跳色幅度</label><output id="scatter-value" for="scatter">89%</output>
+            <input type="range" id="scatter" min="0" max="100" value="89" title="让重点色错落分布，并在基准色系内微调相连圆片">
           </div>
           <div class="control">
-            <label for="show-through">底图透出</label><output id="show-through-value" for="show-through">28%</output>
-            <input type="range" id="show-through" min="0" max="100" value="28" title="0% 在覆盖区铺满平滑底色，100% 在孔和缝隙露出原图">
+            <label for="show-through">底图透出</label><output id="show-through-value" for="show-through">7%</output>
+            <input type="range" id="show-through" min="0" max="100" value="7" title="0% 在覆盖区铺满平滑底色，100% 在孔和缝隙露出原图">
           </div>
           <div class="control" id="brush-control">
-            <label for="brush-size">笔刷直径</label><output id="brush-size-value" for="brush-size">13%</output>
-            <input type="range" id="brush-size" min="2" max="45" value="13">
+            <label for="brush-size">笔刷直径</label><output id="brush-size-value" for="brush-size">10%</output>
+            <input type="range" id="brush-size" min="2" max="45" value="10">
           </div>
           <div class="palette-row">
             <span id="palette-label">拼豆色板</span>
