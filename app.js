@@ -7,9 +7,15 @@
     "preview", "stage", "frame", "cursor", "empty", "file", "brush", "erase", "undo", "redo",
     "compare", "clear", "reset", "download", "notice", "photo-name", "photo-size",
     "info-divider", "palette", "size", "accent", "scatter", "show-through", "brush-size",
+    "export-dialog", "export-hint", "export-preview", "share-image", "save-file",
   ].map(id => [id, byId(id)]));
   const defaults = { size: 18, accent: 65, scatter: 72, "show-through": 28, "brush-size": 13 };
   const defaultMode = "natural";
+  const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const showExportDialog = appleMobile && typeof ui["export-dialog"].showModal === "function";
+  const saveByHolding = "长按下方图片，选择「存储到照片」。";
+  let exportPreview = null;
   const state = {
     image: null, name: "", demo: false, scope: "local", mode: defaultMode, brush: "brush",
     original: false, history: [], redo: [], stroke: null, mask: null, maskCtx: null,
@@ -388,9 +394,64 @@
     openFile(event.dataTransfer.files[0]);
   });
 
+  function downloadPng(png, filename) {
+    const url = URL.createObjectURL(png);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  function openPhotoExport(blob, filename) {
+    const file = new File([blob], filename, { type: "image/png" });
+    const shareData = { files: [file] };
+    const canShareImage = typeof navigator.share === "function" && navigator.canShare?.(shareData);
+    const url = URL.createObjectURL(blob);
+    exportPreview = { file, shareData, url };
+    ui["export-preview"].src = url;
+    ui["export-hint"].textContent = canShareImage ? "在系统分享菜单中选择「存储图像」。" + saveByHolding : saveByHolding;
+    ui["share-image"].hidden = !canShareImage;
+    ui["share-image"].disabled = false;
+    ui["export-dialog"].showModal();
+  }
+
+  ui["share-image"].addEventListener("click", async () => {
+    const preview = exportPreview;
+    if (!preview) return;
+    ui["share-image"].disabled = true;
+    try {
+      // Start sharing on this tap, after the PNG has already been encoded.
+      await navigator.share(preview.shareData);
+    } catch (error) {
+      if (exportPreview === preview && error.name !== "AbortError") {
+        ui["export-hint"].textContent = "系统分享暂不可用。" + saveByHolding;
+        ui["share-image"].hidden = true;
+        ui["save-file"].focus();
+      }
+    } finally {
+      if (exportPreview === preview) ui["share-image"].disabled = false;
+    }
+  });
+
+  ui["save-file"].addEventListener("click", () => {
+    if (exportPreview) downloadPng(exportPreview.file, exportPreview.file.name);
+  });
+
+  ui["export-dialog"].addEventListener("close", () => {
+    if (!exportPreview) return;
+    ui["export-preview"].removeAttribute("src");
+    URL.revokeObjectURL(exportPreview.url);
+    exportPreview = null;
+    ui.download.focus();
+  });
+
   ui.download.addEventListener("click", () => {
     const [width, height] = scaledSize(4096);
-    const filename = state.demo ? "拼豆示例" : state.name.replace(/\.[^.]+$/, "");
+    const stem = state.demo ? "拼豆示例" : state.name.replace(/\.[^.]+$/, "");
+    const filename = stem + "-拼豆.png";
     const exportCanvas = makeCanvas(width, height);
     state.exportBusy = true;
     refreshButtons();
@@ -398,15 +459,9 @@
 
     function done(blob) {
       if (blob) {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = filename + "-拼豆.png";
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
         notice("已生成 PNG · " + width + " × " + height);
+        if (showExportDialog) openPhotoExport(blob, filename);
+        else downloadPng(blob, filename);
       } else {
         notice("PNG 生成失败，请重新导出。", true);
       }
@@ -424,7 +479,7 @@
   });
 
   document.addEventListener("keydown", event => {
-    if (event.target.matches("input, textarea, [contenteditable]")) return;
+    if (ui["export-dialog"].open || event.target.matches("input, textarea, [contenteditable]")) return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey || event.metaKey) {
       if (key === "z" || key === "y") {
@@ -441,6 +496,7 @@
   });
 
   new ResizeObserver(fitCanvas).observe(ui.stage);
+  if (showExportDialog) ui.download.setAttribute("aria-haspopup", "dialog");
   updateSliders();
   refreshButtons();
   if (window.BeadDemo) loadImage(window.BeadDemo, "窗光下的手写示例", true);

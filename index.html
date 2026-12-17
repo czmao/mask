@@ -121,5 +121,19 @@
     </div>
     <p class="notice" id="notice" role="status"></p>
   </main>
+  <dialog class="export-dialog" id="export-dialog" aria-labelledby="export-title">
+    <header class="export-dialog-heading">
+      <h2 id="export-title">保存导出图片</h2>
+      <form method="dialog">
+        <button class="text-button" type="submit">关闭</button>
+      </form>
+    </header>
+    <p class="export-hint" id="export-hint" role="status"></p>
+    <img class="export-preview" id="export-preview" alt="导出的拼豆图片">
+    <div class="export-actions">
+      <button class="button primary" id="share-image" type="button" hidden>保存到照片</button>
+      <button class="button export-file" id="save-file" type="button">下载 PNG 文件</button>
+    </div>
+  </dialog>
 </body>
 </html>
