@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.7";
+  const version = "1.3.8";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
@@ -83,6 +83,31 @@
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
+    return canvas;
+  }
+
+  function makeMaterialSample(spriteFor) {
+    const canvas = makeCanvas(184, 106);
+    const ctx = canvas.getContext("2d");
+    const background = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    background.addColorStop(0, "#ece3f7");
+    background.addColorStop(1, "#d2c1ef");
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 固定小样的配色、落点和光线，方便横向比较每种材质的形状与反光。
+    const colors = [
+      [247, 243, 238], [173, 150, 217], [72, 52, 125], [214, 200, 231], [241, 229, 220], [126, 101, 170],
+      [129, 104, 175], [235, 226, 246], [204, 183, 229], [104, 85, 158], [166, 142, 211], [240, 230, 237],
+      [221, 201, 233], [104, 77, 151], [240, 233, 250], [181, 162, 222], [243, 231, 232], [191, 172, 218],
+    ];
+    const light = { level: 4, bearing: 0 };
+    colors.forEach((color, index) => {
+      const col = index % 6;
+      const row = Math.floor(index / 6);
+      const sprite = spriteFor({ color, index, col, row, light, isAccent: luminance(color) < 155 });
+      ctx.drawImage(sprite, col * 29 + 4, row * 29 + 5, 35, 35);
+    });
     return canvas;
   }
 
@@ -821,7 +846,7 @@
   window.Mosaic = {
     version, makeCanvas, prepare, render, luminance, rgb,
     materialTools: {
-      clamp, lerp, mix, hsv, spriteTone, ease, random,
+      clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample,
       LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
     },
   };

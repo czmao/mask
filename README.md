@@ -43,7 +43,7 @@
 
 各材质在 `materials/` 中实现，在 `index.html` 载入后加入 `materials.js` 的对应分组。填写名称和 `renderer.drawTile(ctx, tile)` 就能启用材质。每个单元会收到取好色的 `color`、网格坐标 `col` 和 `row`、以画布像素计的单元尺寸 `width` 和 `height`、受光信息 `light` 以及跳色比例 `variation`。渲染器负责形状、厚度、透明度、反光和阴影。若修改画布的状态，应在同一个单元内恢复。
 
-可选的 `renderer.chooseSurface(tile)` 用于确定高光或透光等表面效果。返回的 `surface` 会传回绘制函数，其中 `lockTone` 可保留某个单元的原色，`opacityBoost` 可提高该单元的覆盖度。可选的 `preview()` 提供材质小样。
+可选的 `renderer.chooseSurface(tile)` 用于确定高光或透光等表面效果。返回的 `surface` 会传回绘制函数，其中 `lockTone` 可保留某个单元的原色，`opacityBoost` 可提高该单元的覆盖度。`preview()` 可调用 `Mosaic.materialTools.makeMaterialSample(spriteFor)` 生成材质小样，用统一的固定色板、排布和光线展示各自的形状与质感。
 
 ## 内置示例
 

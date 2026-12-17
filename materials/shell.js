@@ -1,9 +1,9 @@
 (() => {
   "use strict";
 
-  const { makeCanvas, luminance, rgb, materialTools } = window.Mosaic;
+  const { makeCanvas, rgb, materialTools } = window.Mosaic;
   const {
-    clamp, lerp, mix, ease, random, spriteTone,
+    clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
@@ -144,24 +144,10 @@
   }
 
   function previewShell() {
-    const preview = makeCanvas(184, 106);
-    const ctx = preview.getContext("2d");
-    ctx.fillStyle = "#d9d3d5";
-    ctx.fillRect(0, 0, preview.width, preview.height);
-    const colors = [
-      [240, 232, 226], [200, 187, 211], [119, 105, 155], [222, 217, 221], [236, 223, 210], [178, 167, 202],
-      [170, 158, 187], [237, 230, 232], [204, 199, 214], [130, 115, 169], [212, 195, 211], [240, 234, 225],
-      [223, 214, 215], [154, 143, 175], [242, 235, 237], [191, 178, 204], [230, 220, 211], [212, 202, 219],
-    ];
-    ctx.translate(5, 7);
-    colors.forEach((color, index) => {
-      const col = index % 6;
-      const row = Math.floor(index / 6);
-      const light = { level: col < 4 ? 5 : 3, bearing: 0 };
-      const surface = chooseSurface({ isAccent: luminance(color) < 155, col, row });
-      drawShell(ctx, { color, surface, light, col, row, width: 29, height: 30, variation: .6 });
+    return makeMaterialSample(tile => {
+      const { color, index, light } = tile;
+      return shellSprite(color, index % 12, light, chooseSurface(tile));
     });
-    return preview;
   }
 
   window.MosaicShellMaterial = {

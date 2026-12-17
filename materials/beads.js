@@ -3,7 +3,7 @@
 
   const { makeCanvas, luminance, rgb, materialTools } = window.Mosaic;
   const {
-    clamp, lerp, mix, hsv, spriteTone, ease, random,
+    clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
@@ -154,26 +154,8 @@
   }
 
   function previewBeads() {
-    const preview = makeCanvas(184, 106);
-    const ctx = preview.getContext("2d");
-    const background = ctx.createLinearGradient(0, 0, preview.width, preview.height);
-    background.addColorStop(0, "#ece3f7");
-    background.addColorStop(1, "#d2c1ef");
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, preview.width, preview.height);
-    const swatches = [
-      [247, 243, 238], [173, 150, 217], [72, 52, 125], [214, 200, 231], [241, 229, 220], [126, 101, 170],
-      [129, 104, 175], [235, 226, 246], [204, 183, 229], [104, 85, 158], [166, 142, 211], [240, 230, 237],
-      [221, 201, 233], [104, 77, 151], [240, 233, 250], [181, 162, 222], [243, 231, 232], [191, 172, 218],
-    ];
-    const light = { level: 4, bearing: 0 };
-    swatches.forEach((color, index) => {
-      const col = index % 6;
-      const row = Math.floor(index / 6);
-      const finish = luminance(color) < 155 ? "pigment" : "pearl";
-      ctx.drawImage(beadSprite(color, index % 8, light, finish), col * 29 + 4, row * 29 + 5, 35, 35);
-    });
-    return preview;
+    return makeMaterialSample(({ color, index, light, isAccent }) =>
+      beadSprite(color, index % 8, light, isAccent ? "pigment" : "pearl"));
   }
 
   window.MosaicBeadMaterial = {
