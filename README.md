@@ -33,8 +33,12 @@
 
 ## 内置示例
 
-`assets/notebook.js` 内含通过内置 ImageGen 生成的 JPEG，嵌入脚本以支持双击直接打开页面。
+`assets/notebook.js` 内含通过内置 ImageGen 生成并校正为浅米白纸色的 JPEG，嵌入脚本以支持双击直接打开页面。
 
 生成提示：
 
 > Photorealistic 4:3 overhead photograph for testing image-based lighting. A single cream ruled notebook page with six or seven lines of dark indigo cursive handwriting fills almost the entire frame. A broad diagonal shaft of warm white window sunlight crosses the middle of the very same page from the upper left toward the lower right, covering one third of the page. Several horizontal lines of dark blue handwriting extend continuously through both edges of the bright stripe into cool dim shade. One clearly delineated, gently feathered edge along either side of the broad light patch; paper fibers and ink are visible in both light and shadow, keep highlight exposure below solid white. Keep the lighting contrast substantial and realistic with no deep black areas. Overhead, neutral photographic white balance, natural aged ivory paper, calm editorial photography. The writing runs across the page and stays away only from the exterior edges. No beads, no sequins, no decoration, no props over the page, no logo, no watermark.
+
+### 纸色编辑提示
+
+> undefined
