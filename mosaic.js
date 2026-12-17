@@ -1,18 +1,28 @@
 (() => {
   "use strict";
 
-  const version = "1.1.6";
+  const version = "1.1.9";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
     [143, 146, 181], [77, 85, 149], [34, 44, 112],
   ];
+  // 这些是色板基准色的偏移量。过渡色承担更多变化，重点色留在较窄的范围内。
   const PIGMENT_VARIANTS = [
+    [0, .02, .055], [0, -.03, -.052], [0, .06, .103], [0, -.07, -.106],
+    [.10, -.04, .044], [-.10, .035, .048], [.11, .06, -.048], [-.11, -.05, -.050],
+    [.17, -.10, .085], [-.17, .07, .079], [.16, .035, -.086], [-.16, -.09, -.090],
+    [.22, .015, .028], [-.22, -.015, -.031], [.21, -.075, -.067], [-.21, .065, .067],
+    [.06, -.13, .121], [-.06, .105, -.121], [.08, .09, -.024], [-.08, -.105, .027],
+    [.13, .10, .119], [-.13, -.105, .110], [.15, -.055, -.122], [-.15, .055, -.126],
+  ];
+  const ACCENT_VARIANTS = [
     [0, .025, .086], [0, .045, -.075],
     [.13, -.030, .049], [-.13, .035, .053],
     [.12, .075, -.052], [-.12, -.07, -.061],
     [.07, -.095, .098], [-.07, .095, -.096],
   ];
+  const PALE_TINTS = [[0, 0, 0], [-7, -1, 11], [9, 1, -8], [-6, 4, 5], [6, -3, 5], [-2, -2, 9]];
   const sprites = new Map();
   const coverLayers = new WeakMap();
   const clamp = (value, low = 0, high = 1) => Math.max(low, Math.min(high, value));
@@ -21,6 +31,8 @@
   const luminance = ([r, g, b]) => .213 * r + .715 * g + .072 * b;
   const rgb = (color) => "rgb(" + color.map(Math.round).join(",") + ")";
   const spriteTone = color => color.map(channel => Math.min(255, Math.round(channel / 4) * 4));
+  const toneDistance = (a, b) => .88 * (a[0] - b[0]) ** 2 + 1.30 * (a[1] - b[1]) ** 2 +
+    .82 * (a[2] - b[2]) ** 2;
 
   function hsv([r, g, b]) {
     const high = Math.max(r, g, b);
@@ -426,7 +438,153 @@
     return { color: varied, isAccent };
   }
 
+  const STROKE_OFFSETS = [
+    [0, -1], [1, -1], [-1, -1], [0, 1], [1, 1], [-1, 1], [-1, 0], [1, 0],
+  ];
+  const EDGE_NEIGHBORS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+  function breakColorPatterns(appearance, { cols, rows }, spacing) {
+    // 有明显周期时才交换一对邻片，保留这一带的主色比例，同时打断规则落点。
+    const result = appearance.slice();
+    const moved = new Uint8Array(appearance.length);
+    const toneAt = (x, y) => x >= 0 && x < cols && y >= 0 && y < rows
+      ? appearance[y * cols + x]?.color : null;
+    const sameFamily = (a, b) => a && b && toneDistance(a, b) < 676;
+
+    for (let index = 0; index < appearance.length; index++) {
+      const tile = appearance[index];
+      if (!tile || moved[index]) continue;
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      if (random(col, row, 255) >= .46 * spacing) continue;
+      const start = Math.floor(random(col, row, 256) * EDGE_NEIGHBORS.length);
+
+      for (let i = 0; i < EDGE_NEIGHBORS.length; i++) {
+        const [dx, dy] = EDGE_NEIGHBORS[(start + i) % EDGE_NEIGHBORS.length];
+        const x = col + dx;
+        const y = row + dy;
+        const other = toneAt(x, y);
+        const target = y * cols + x;
+        if (!other || moved[target] || toneDistance(tile.color, other) < 2116) continue;
+        const repeatsAcross = sameFamily(tile.color, toneAt(col + 2 * dx, row + 2 * dy)) &&
+          sameFamily(other, toneAt(col + 3 * dx, row + 3 * dy));
+        const repeatsDiagonally = [-1, 1].some(side =>
+          sameFamily(other, toneAt(col + side * dy, row + side * dx)) &&
+          sameFamily(tile.color, toneAt(x + side * dy, y + side * dx)));
+        if (!repeatsAcross && !repeatsDiagonally) continue;
+        result[index] = appearance[target];
+        result[target] = tile;
+        moved[index] = moved[target] = 1;
+        break;
+      }
+    }
+    return result;
+  }
+
+  function scatterStrokeAccents(appearance, cells, { cols, rows }, spacing) {
+    const result = appearance.slice();
+    const moved = new Uint8Array(appearance.length);
+    const ground = cells.map(cell => cell && luminance(cell.paper));
+
+    for (let index = 0; index < appearance.length; index++) {
+      const tile = appearance[index];
+      if (!tile?.isAccent || moved[index] || ground[index] - luminance(tile.color) < 43) continue;
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const sunlit = ease((ground[index] - 145) / 75);
+      if (random(col, row, 249) >= (.27 + .11 * sunlit) * spacing) continue;
+
+      const neighbors = STROKE_OFFSETS.map(([dx, dy]) => {
+        const x = col + dx;
+        const y = row + dy;
+        return x >= 0 && x < cols && y >= 0 && y < rows ? y * cols + x : -1;
+      });
+      if (!neighbors.some(neighbor => appearance[neighbor]?.isAccent)) continue;
+
+      const start = Math.floor(random(col, row, 250) * 6);
+      for (let i = 0; i < neighbors.length; i++) {
+        const direction = i < 6 ? (start + i) % 6 : i;
+        const destination = neighbors[direction];
+        const next = appearance[destination];
+        if (!next || next.isAccent || moved[destination] || cells[destination].alpha < .5 ||
+          Math.abs(ground[index] - ground[destination]) > 28) continue;
+        const exposure = clamp((ground[destination] + 12) / (ground[index] + 12), .92, 1.08);
+        result[destination] = { ...tile, color: tile.color.map(value => clamp(value * exposure, 0, 255)) };
+        result[index] = next;
+        moved[index] = moved[destination] = 1;
+        break;
+      }
+    }
+    return result;
+  }
+
+  function spaceAccents(appearance, cells, grid, spread) {
+    const spacing = ease((spread - .12) / .72);
+    if (!spacing) return appearance;
+    const { cols, rows } = grid;
+    const layout = scatterStrokeAccents(breakColorPatterns(appearance, grid, spacing), cells, grid, spacing);
+
+    // Strong local contrast identifies ink strokes while leaving solid colored surfaces intact.
+    const marked = layout.map((tile, index) => {
+      if (!tile?.isAccent) return null;
+      const paper = cells[index].paper;
+      const paperLight = luminance(paper);
+      if (paperLight - luminance(tile.color) < 43) return null;
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const pigment = hsv(tile.color);
+      const surface = hsv(paper);
+      const priority = .77 * random(col, row, 244) +
+        .23 * ease(cells[index].coverage / .14);
+      return { index, col, row, pigment, surface, paperLight, priority };
+    });
+    const candidates = marked.filter(Boolean).sort((a, b) => b.priority - a.priority);
+    const selected = new Uint8Array(appearance.length);
+    const result = layout.slice();
+
+    for (const { index, col, row, pigment, surface, paperLight } of candidates) {
+      const adjacent = [];
+      for (const [dx, dy] of EDGE_NEIGHBORS) {
+        const x = col + dx;
+        const y = row + dy;
+        if (x < 0 || x >= cols || y < 0 || y >= rows) continue;
+        const other = marked[y * cols + x];
+        if (!other || !selected[other.index]) continue;
+        const difference = Math.abs(pigment.hue - other.pigment.hue);
+        if (Math.min(difference, 6 - difference) < .70) adjacent.push(other.index);
+      }
+
+      if (!adjacent.length) {
+        selected[index] = 1;
+        continue;
+      }
+
+      const sunlit = ease((paperLight - 147) / 76);
+      const pairChance = 1 - spacing * (.48 + .41 * sunlit);
+      if (adjacent.length === 1 && selected[adjacent[0]] === 1 &&
+        random(col, row, 245) < pairChance) {
+        selected[adjacent[0]] = selected[index] = 2;
+        continue;
+      }
+
+      // Keep the interrupted placements in the pigment family, with both pale and medium tones.
+      const finish = random(col, row, 246);
+      const clearTint = sunlit * ease((finish - .56) / .44);
+      const amount = spacing * (.45 + .26 * finish + .10 * sunlit + .15 * clearTint);
+      const saturation = lerp(pigment.saturation, Math.min(.23 - .10 * clearTint, pigment.saturation), amount);
+      const value = lerp(pigment.value, Math.max(pigment.value, surface.value), amount);
+      const hue = (pigment.hue + (random(col, row, 247) - .5) * spacing * .32 + 6) % 6;
+      const lifted = fromHsv(hue, saturation, value);
+      const targetLight = lerp(luminance(layout[index].color), paperLight, amount);
+      const scale = targetLight / Math.max(1, luminance(lifted));
+      const color = lifted.map(channel => clamp(channel * scale, 0, 255));
+      result[index] = { ...layout[index], color };
+    }
+    return result;
+  }
+
   function naturalPalette(colors, limit) {
+    // 基准色板由照片样本生成。分箱聚合相近色，分组时保留有辨识度的小面积颜色。
     const bins = new Map();
     for (const color of colors) {
       if (!color) continue;
@@ -493,19 +651,44 @@
     return bestIndex;
   }
 
-  function separateNeighborTone(color, left, above, spread, level, col, row) {
-    if (!left && !above) return color;
+  function separateNeighborTone(color, placed, cols, spread, level, col, row, primary) {
+    const index = row * cols + col;
+    const left = col > 0 ? placed[index - 1] : null;
+    const above = placed[index - cols];
+    const leftTwo = col > 1 ? placed[index - 2] : null;
+    const aboveTwo = placed[index - 2 * cols];
+    const upperLeft = col > 0 ? placed[index - cols - 1] : null;
+    const upperRight = col + 1 < cols ? placed[index - cols + 1] : null;
+    if (!left && !above && !leftTwo && !aboveTwo && !upperLeft && !upperRight) return color;
+
     const shade = 1 - level / (LIGHT_SCENE_LEVELS - 1);
-    const distance = (a, b) => .88 * (a[0] - b[0]) ** 2 + 1.30 * (a[1] - b[1]) ** 2 +
-      .82 * (a[2] - b[2]) ** 2;
-    const clearance = candidate => {
-      const shown = spriteTone(candidate);
-      return Math.min(left ? distance(shown, left) : Infinity, above ? distance(shown, above) : Infinity);
-    };
     const minimum = ((24 + 6 * shade) * spread) ** 2;
+    const similarity = (a, b) => a && b ? Math.max(0, 1 - toneDistance(a, b) / minimum) : 0;
+    const horizontalCycle = similarity(left, col > 2 ? placed[index - 3] : null) *
+      (1 - similarity(left, leftTwo));
+    const verticalCycle = similarity(above, placed[index - 3 * cols]) *
+      (1 - similarity(above, aboveTwo));
+    const checker = similarity(left, above) * (1 - similarity(left, upperLeft));
+    const base = spriteTone(color);
+
+    function repetitionCost(candidate) {
+      // 相邻同色的代价最高。相隔一格和对角的相似度用于识别交替与棋盘式重复。
+      // 用软评分挑选落点，让相同色仍可自然出现，避免硬约束生成另一种规则花纹。
+      const shown = spriteTone(candidate);
+      const leftMatch = similarity(shown, left);
+      const aboveMatch = similarity(shown, above);
+      const direct = 2.6 * (leftMatch + aboveMatch) +
+        (leftMatch === 1 || aboveMatch === 1 ? 6 : 0);
+      const twoSteps = (.40 + 2.1 * horizontalCycle) * similarity(shown, leftTwo) +
+        (.40 + 2.1 * verticalCycle) * similarity(shown, aboveTwo);
+      const diagonal = (.34 + 1.8 * checker) * similarity(shown, upperLeft) +
+        .34 * similarity(shown, upperRight);
+      return direct + twoSteps + diagonal + .045 * (toneDistance(shown, base) / minimum);
+    }
+
     let best = color;
-    let bestClearance = clearance(color);
-    if (bestClearance >= minimum) return color;
+    let bestCost = repetitionCost(color);
+    if (bestCost === 0) return color;
 
     const { hue, saturation, value, chroma } = hsv(color);
     const lightness = luminance(color);
@@ -514,20 +697,28 @@
     const colorShift = spread * ease(chroma / 48);
     const tintShift = colorShift * (1 + .34 * shade);
     const valueShift = spread * (1 + .26 * shade);
-    const start = Math.floor(random(col, row, 141) * PIGMENT_VARIANTS.length);
-    for (let i = 0; i < PIGMENT_VARIANTS.length; i++) {
-      const [h, s, v] = PIGMENT_VARIANTS[(start + i) % PIGMENT_VARIANTS.length];
+    const options = primary ? ACCENT_VARIANTS : PIGMENT_VARIANTS;
+    const paleTint = primary ? 0 : spread * (1 - ease((chroma - 8) / 34));
+    const start = Math.floor(random(col, row, 141) * options.length);
+    const tintStart = Math.floor(random(col, row, 142) * PALE_TINTS.length);
+    for (let i = 0; i < options.length; i++) {
+      const [h, s, v] = options[(start + i) % options.length];
       const shifted = fromHsv((hue + h * tintShift + 6) % 6,
         clamp(saturation + s * tintShift), clamp(value + v * valueShift));
+      if (paleTint) {
+        const tint = PALE_TINTS[(tintStart + i) % PALE_TINTS.length];
+        for (let channel = 0; channel < 3; channel++) {
+          shifted[channel] = clamp(shifted[channel] + tint[channel] * paleTint, 0, 255);
+        }
+      }
       const shiftedLight = luminance(shifted);
       const allowedLight = clamp(shiftedLight, lightFloor, lightCeiling);
       const candidate = shiftedLight === allowedLight ? shifted
         : mix(color, shifted, (allowedLight - lightness) / (shiftedLight - lightness));
-      const gap = clearance(candidate);
-      if (gap >= minimum) return candidate;
-      if (gap > bestClearance) {
+      const cost = repetitionCost(candidate);
+      if (cost < bestCost) {
         best = candidate;
-        bestClearance = gap;
+        bestCost = cost;
       }
     }
     return best;
@@ -545,15 +736,17 @@
       ? previous.arranged : arrangeColors(cells, grid, spread, mode);
     const common = { image, size, mode, scatter, grid, cells, arranged, lighting, cover };
     if (mode === "ink") {
-      return { ...common, palette: INK, appearance: arranged.map((cell, index) => {
+      const appearance = arranged.map((cell, index) => {
         if (!cell) return null;
         const spot = inkAppearance(cell, strength, index);
         if (spot.index < 2) spot.color = pearlTone(spot.color, spread, cell.finish);
         spot.isAccent = spot.index >= 2;
         return spot;
-      }) };
+      });
+      return { ...common, palette: INK, appearance: spaceAccents(appearance, cells, grid, spread) };
     }
     const colors = arranged.map(cell => cell && naturalColor(cell, strength, spread));
+    // 原照提供大致走势和主色。先建立底色、重点色的基准色板，再美化每片的落点与色值。
     const baseColors = [];
     const accentColors = [];
     for (const entry of colors) {
@@ -575,13 +768,15 @@
       const opacity = entry.isAccent ? .99 : lerp(.88, .73 + arranged[cellIndex].finish * .22, spread);
       return { index, color, opacity, isAccent: entry.isAccent };
     });
-    return { ...common, palette, appearance, focusFrom: bases.length };
+    return { ...common, palette, appearance: spaceAccents(appearance, cells, grid, spread), focusFrom: bases.length };
   }
 
-  function beadSprite(color, variant, { level, bearing }, pearl, isAccent) {
+  function beadSprite(color, variant, { level, bearing }, finish) {
     const pigment = spriteTone(color);
+    const pearl = finish === "pearl";
+    const isAccent = finish === "pigment";
+    const whiteTile = finish === "white";
     const direction = (bearing + 16) % 16;
-    const finish = pearl ? "pearl" : isAccent ? "pigment" : "neutral";
     const key = pigment.join(",") + "/" + variant + "/" + level + "/" + direction + "/" + finish;
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size >= 1200) sprites.delete(sprites.keys().next().value);
@@ -595,9 +790,10 @@
     const illumination = level / (LIGHT_SCENE_LEVELS - 1);
     const angle = direction * LIGHT_ANGLE_STEP;
     const beam = ease((illumination - .34) / .66);
-    const tone = pearl ? mix(pigment, [249, 251, 252], .09 + beam * .59) : pigment;
+    const pearlTint = pearl ? mix(pigment, [249, 251, 252], .09 + beam * .59) : pigment;
+    const tone = whiteTile ? mix([206, 215, 224], [252, 253, 255], .66 + illumination * .34) : pearlTint;
     const pale = ease((luminance(tone) - 152) / 94);
-    const faceTone = mix(tone, [28, 25, 32], .055 * pale * beam);
+    const faceTone = mix(tone, [28, 25, 32], (whiteTile ? .024 : .055) * pale * beam);
     const glint = clamp((.34 + variant * .055) * (.76 + illumination * .45) +
       beam * (pearl ? .23 : .10));
 
@@ -625,7 +821,7 @@
     ctx.translate(-x, -y);
     const side = ctx.createLinearGradient(15, 12, 50, 61);
     side.addColorStop(0, rgb(mix(tone, [255, 255, 255], .14 + illumination * .15)));
-    side.addColorStop(1, rgb(mix(tone, [24, 21, 39], .28)));
+    side.addColorStop(1, rgb(mix(tone, [24, 21, 39], whiteTile ? .37 : .28)));
     ctx.fillStyle = side;
     ctx.fill(ring(x, y + .65, outer + .25, inner));
 
@@ -633,7 +829,7 @@
     const face = ctx.createLinearGradient(16, 13, 53, 57);
     face.addColorStop(0, rgb(mix(faceTone, [250, 253, 255], .055 + glint * .10)));
     face.addColorStop(.53, rgb(faceTone));
-    face.addColorStop(1, rgb(mix(faceTone, [24, 21, 39], .12 + beam * .025)));
+    face.addColorStop(1, rgb(mix(faceTone, [24, 21, 39], .12 + beam * .025 + (whiteTile ? .04 : 0))));
     ctx.fillStyle = face;
     ctx.fill(faceShape);
 
@@ -686,6 +882,18 @@
     return canvas;
   }
 
+  function beadFinish(tone, isAccent, level, spread, nearPigment, col, row) {
+    if (isAccent) return "pigment";
+    const pigment = hsv(tone);
+    if (pigment.saturation >= .32 || pigment.value <= .57) return "neutral";
+
+    const illumination = level / (LIGHT_SCENE_LEVELS - 1);
+    const directLight = ease((illumination - .47) / .53);
+    const whiteChance = (.025 + .125 * spread) * directLight * (nearPigment ? 1.32 : .75);
+    if (pigment.saturation < .25 && random(col, row, 194) < whiteChance) return "white";
+    return random(col, row, 195) < .04 + .08 * illumination ? "pearl" : "neutral";
+  }
+
   function render(target, prepared, mask, full, showThrough) {
     const { image, grid, cells, appearance, palette, scatter, lighting, cover } = prepared;
     const { width, height, pitch, cols, rows } = grid;
@@ -698,39 +906,39 @@
     const dx = pitch * target.width / width;
     const dy = pitch * target.height / height;
     const usage = Array(palette.length).fill(0);
-    const previousRow = Array(cols).fill(null);
+    const placed = Array(appearance.length).fill(null);
     const variation = scatter / 100;
     const transparency = showThrough / 100;
     const faceOpacity = 1 - .59 * transparency;
     drawCover(ctx, cover, full ? null : mask, cols * dx, rows * dy, 1 - transparency);
 
     for (let row = 0; row < rows; row++) {
-      let leftTone = null;
       for (let col = 0; col < cols; col++) {
         const index = row * cols + col;
         const material = appearance[index];
-        if (!material || (!full && coverage[index * 4 + 3] < 54)) {
-          previousRow[col] = leftTone = null;
-          continue;
-        }
+        if (!material || (!full && coverage[index * 4 + 3] < 54)) continue;
 
         const color = material.color;
-        const pureWhite = Math.min(...color) >= 235 && Math.max(...color) - Math.min(...color) <= 11;
         const light = lighting[index];
+        const nearPigment = (col > 0 && appearance[index - 1]?.isAccent) ||
+          (col + 1 < cols && appearance[index + 1]?.isAccent) ||
+          appearance[index - cols]?.isAccent || appearance[index + cols]?.isAccent;
+        const finish = beadFinish(color, material.isAccent, light.level, variation, nearPigment, col, row);
+        const pureWhite = finish === "white" || (Math.min(...color) >= 235 && Math.max(...color) - Math.min(...color) <= 11);
+        // 少量白亮片由受光决定，强对比重点片用较窄的候选范围，层次主要由过渡色承担。
+        const primary = material.isAccent && luminance(cells[index].paper) - luminance(color) >= 75;
         const tone = !pureWhite && variation
-          ? separateNeighborTone(color, leftTone, previousRow[col], variation, light.level, col, row)
+          ? separateNeighborTone(color, placed, cols, variation, light.level, col, row, primary)
           : color;
-        previousRow[col] = leftTone = pureWhite ? null : spriteTone(tone);
+        placed[index] = pureWhite ? null : spriteTone(tone);
         const jitter = (random(col, row, 92) * 4294967296) >>> 0;
         const offsetX = ((jitter & 15) / 15 - .5) * (.045 + variation * .072);
         const offsetY = (((jitter >>> 4) & 15) / 15 - .5) * (.045 + variation * .06);
         const size = 1.215 + ((jitter >>> 8) & 7) * .012;
         const tilt = 1 - ((jitter >>> 17) & 7) / 7 * .048;
-        const pigment = hsv(tone);
-        const pearl = !material.isAccent && ((jitter >>> 22) & 31) < 5 &&
-          pigment.saturation < .32 && pigment.value > .57;
-        ctx.globalAlpha = material.opacity * cells[index].alpha * faceOpacity;
-        ctx.drawImage(beadSprite(tone, (jitter >>> 14) % 8, light, pearl, material.isAccent),
+        const opacity = finish === "white" ? lerp(material.opacity, 1, .72) : material.opacity;
+        ctx.globalAlpha = opacity * cells[index].alpha * faceOpacity;
+        ctx.drawImage(beadSprite(tone, (jitter >>> 14) % 8, light, finish),
           (col + .5 + offsetX - size * .5) * dx, (row + .5 + offsetY - size * tilt * .5) * dy,
           dx * size, dy * size * tilt);
         usage[material.index]++;
