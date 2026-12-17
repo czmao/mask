@@ -39,19 +39,13 @@
 
   function demoMask(ctx, width, height) {
     const bands = [
-      [.348, .405, .335, .835], [.411, .490, .109, .842],
-      [.496, .573, .115, .860], [.582, .661, .114, .871],
-      [.666, .745, .116, .867], [.751, .825, .124, .813],
-      [.833, .900, .510, .854],
+      [.247, .331, .121, .917],
+      [.363, .445, .072, .947],
+      [.474, .564, .067, .925],
+      [.604, .700, .120, .897],
     ];
     for (const [top, bottom, left, right] of bands) {
-      ctx.beginPath();
-      ctx.moveTo(left * width, (top - .12 * left) * height);
-      ctx.lineTo(right * width, (top - .12 * right) * height);
-      ctx.lineTo((right + .005) * width, (bottom - .12 * right) * height);
-      ctx.lineTo((left + .009) * width, (bottom - .12 * left) * height);
-      ctx.closePath();
-      ctx.fill();
+      ctx.fillRect(left * width, top * height, (right - left) * width, (bottom - top) * height);
     }
   }
 
@@ -449,5 +443,5 @@
   new ResizeObserver(fitCanvas).observe(ui.stage);
   updateSliders();
   refreshButtons();
-  if (window.BeadDemo) loadImage(window.BeadDemo, "蓝墨手写示例", true);
+  if (window.BeadDemo) loadImage(window.BeadDemo, "窗光下的手写示例", true);
 })();

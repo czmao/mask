@@ -7,6 +7,7 @@
     [143, 146, 181], [77, 85, 149], [34, 44, 112],
   ];
   const sprites = new Map();
+  const coverLayers = new WeakMap();
   const clamp = (value, low = 0, high = 1) => Math.max(low, Math.min(high, value));
   const lerp = (a, b, value) => a + (b - a) * value;
   const mix = (a, b, value) => a.map((channel, index) => lerp(channel, b[index], value));
@@ -178,6 +179,124 @@
     return ctx.getImageData(0, 0, cols, rows).data;
   }
 
+  const SMOOTHING_KERNEL = [1, 4, 6, 4, 1];
+  const LIGHT_SCENE_LEVELS = 6;
+  const LIGHT_ANGLE_STEP = Math.PI / 8;
+  const DEFAULT_LIGHT_ANGLE = -3 * Math.PI / 4;
+
+  function smoothGrid(values, { cols, rows }, horizontal) {
+    return values.map((value, index) => {
+      if (value === null) return null;
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      let sum = 0;
+      let mass = 0;
+      for (let offset = -2; offset <= 2; offset++) {
+        const x = horizontal ? col + offset : col;
+        const y = horizontal ? row : row + offset;
+        if (x < 0 || x >= cols || y < 0 || y >= rows) continue;
+        const neighbor = values[y * cols + x];
+        if (neighbor === null) continue;
+        const weight = SMOOTHING_KERNEL[offset + 2];
+        sum += neighbor * weight;
+        mass += weight;
+      }
+      return sum / mass;
+    });
+  }
+
+  function estimateLighting(cells, grid) {
+    const { cols, rows } = grid;
+    // Use the light background estimate rather than the pigment selected for the ring.
+    const surface = cells.map(cell => cell && luminance(cell.paper));
+    const soft = smoothGrid(smoothGrid(surface, grid, true), grid, false);
+    const ordered = soft.filter(value => value !== null).sort((a, b) => a - b);
+    if (!ordered.length) return soft;
+    const percentile = fraction => ordered[Math.round((ordered.length - 1) * fraction)];
+    const shade = percentile(.18);
+    const light = percentile(.88);
+    const range = light - shade;
+    const splitLight = ease((range - 13) / 56);
+    const middle = (light + shade) / 2;
+
+    let momentX = 0;
+    let momentY = 0;
+    for (let i = 0; i < soft.length; i++) {
+      if (soft[i] === null) continue;
+      const contrast = clamp((soft[i] - middle) / Math.max(range, 25), -.5, .5);
+      momentX += (2 * (i % cols + .5) / cols - 1) * contrast;
+      momentY += (2 * (Math.floor(i / cols) + .5) / rows - 1) * contrast;
+    }
+    const directionalConfidence = splitLight * ease((Math.hypot(momentX, momentY) / ordered.length - .04) / .10);
+    const sceneAngle = Math.atan2(momentY, momentX);
+    const sceneX = lerp(Math.cos(DEFAULT_LIGHT_ANGLE), Math.cos(sceneAngle), directionalConfidence);
+    const sceneY = lerp(Math.sin(DEFAULT_LIGHT_ANGLE), Math.sin(sceneAngle), directionalConfidence);
+
+    return soft.map((value, index) => {
+      if (value === null) return null;
+      const absolute = ease((value - 66) / 163);
+      const relative = ease((value - shade) / Math.max(range, 28));
+      const intensity = lerp(.13 + absolute * .59, .24 * absolute + .76 * relative, splitLight * .83);
+      const x = index % cols;
+      const y = Math.floor(index / cols);
+      const left = x > 1 ? soft[index - 2] ?? value : value;
+      const right = x < cols - 2 ? soft[index + 2] ?? value : value;
+      const above = y > 1 ? soft[index - 2 * cols] ?? value : value;
+      const below = y < rows - 2 ? soft[index + 2 * cols] ?? value : value;
+      // Let coherent regional gradients turn the highlights gently while keeping a shared direction.
+      const angle = Math.atan2(sceneY + clamp((below - above) / 100, -.31, .31),
+        sceneX + clamp((right - left) / 100, -.31, .31));
+      return {
+        level: Math.round(intensity * (LIGHT_SCENE_LEVELS - 1)),
+        bearing: Math.round((angle - DEFAULT_LIGHT_ANGLE) / LIGHT_ANGLE_STEP),
+      };
+    });
+  }
+
+  function prepareCover(cells, grid) {
+    const cover = makeCanvas(grid.cols, grid.rows);
+    const ctx = cover.getContext("2d");
+    const pixels = ctx.createImageData(grid.cols, grid.rows);
+    for (let channel = 0; channel < 3; channel++) {
+      // Estimate the surface color from the lighter samples, then suppress detail across cells.
+      const colors = cells.map(cell => cell ? cell.paper[channel] : null);
+      const smoothed = smoothGrid(smoothGrid(colors, grid, true), grid, false);
+      for (let i = 0; i < cells.length; i++) {
+        if (smoothed[i] === null) continue;
+        pixels.data[i * 4 + channel] = smoothed[i];
+        pixels.data[i * 4 + 3] = 255;
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return cover;
+  }
+
+  function drawCover(ctx, cover, mask, width, height, opacity) {
+    if (opacity <= 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "source-atop";
+    ctx.globalAlpha = opacity;
+    if (mask) {
+      const target = ctx.canvas;
+      let layer = coverLayers.get(target);
+      if (!layer || layer.width !== target.width || layer.height !== target.height) {
+        layer = makeCanvas(target.width, target.height);
+        coverLayers.set(target, layer);
+      }
+      const layerCtx = layer.getContext("2d");
+      layerCtx.clearRect(0, 0, layer.width, layer.height);
+      layerCtx.imageSmoothingQuality = "high";
+      layerCtx.drawImage(cover, 0, 0, width, height);
+      layerCtx.globalCompositeOperation = "destination-in";
+      layerCtx.drawImage(mask, 0, 0, layer.width, layer.height);
+      layerCtx.globalCompositeOperation = "source-over";
+      ctx.drawImage(layer, 0, 0);
+    } else {
+      ctx.drawImage(cover, 0, 0, width, height);
+    }
+    ctx.restore();
+  }
+
   const NEIGHBORS = [
     [-1, 0, .90], [1, 0, .90], [0, -1, .90], [0, 1, .90],
     [-1, -1, .58], [1, -1, .58], [-1, 1, .58], [1, 1, .58],
@@ -254,8 +373,7 @@
       const tint = level < 2 ? .62 : level < 4 ? .24 : .05;
       color = mix(INK[level], cell.paper, tint);
     }
-    const base = level < 2 ? mix(cell.paper, color, .28) : mix(cell.paper, color, .20 + level * .033);
-    return { color, base, index: level, opacity: level < 2 ? .83 : .97 };
+    return { color, index: level, opacity: level < 2 ? .83 : .97 };
   }
 
   function naturalColor(cell, strength, spread) {
@@ -353,11 +471,13 @@
     const grid = gridFor(image, size);
     const sameSampling = previous?.image === image && previous.size === size;
     const cells = sameSampling ? previous.cells : sampleImage(image, grid);
+    const lighting = sameSampling ? previous.lighting : estimateLighting(cells, grid);
+    const cover = sameSampling ? previous.cover : prepareCover(cells, grid);
     const strength = accent / 100;
     const spread = scatter / 100;
     const arranged = sameSampling && previous.mode === mode && previous.scatter === scatter
       ? previous.arranged : arrangeColors(cells, grid, spread, mode);
-    const common = { image, size, mode, scatter, grid, cells, arranged };
+    const common = { image, size, mode, scatter, grid, cells, arranged, lighting, cover };
     if (mode === "ink") {
       return { ...common, palette: INK, appearance: arranged.map((cell, index) => {
         if (!cell) return null;
@@ -382,18 +502,18 @@
         ? bases.length + closestColor(entry.color, accents)
         : closestColor(entry.color, bases);
       const color = palette[index];
-      const cell = cells[cellIndex];
       const opacity = entry.isAccent ? .99 : lerp(.88, .73 + arranged[cellIndex].finish * .22, spread);
-      return { index, color, opacity, base: mix(cell.paper, cell.mean, .57 - spread * .37) };
+      return { index, color, opacity };
     });
     return { ...common, palette, appearance, focusFrom: bases.length };
   }
 
-  function beadSprite(color, variant) {
-    const tone = color.map(channel => Math.min(255, Math.round(channel / 4) * 4));
-    const key = tone.join(",") + "/" + variant;
+  function beadSprite(color, variant, { level, bearing }, pearl) {
+    const pigment = color.map(channel => Math.min(255, Math.round(channel / 4) * 4));
+    const direction = (bearing + 16) % 16;
+    const key = pigment.join(",") + "/" + variant + "/" + level + "/" + direction + "/" + Number(pearl);
     if (sprites.has(key)) return sprites.get(key);
-    if (sprites.size >= 950) sprites.clear();
+    if (sprites.size >= 1200) sprites.delete(sprites.keys().next().value);
 
     const canvas = makeCanvas(72, 72);
     const ctx = canvas.getContext("2d");
@@ -401,7 +521,12 @@
     const y = 35.2;
     const outer = 26.5;
     const inner = 10.2 + (variant % 4) * .41;
-    const glint = [.34, .39, .45, .50, .56, .61, .67, .73][variant];
+    const illumination = level / (LIGHT_SCENE_LEVELS - 1);
+    const angle = direction * LIGHT_ANGLE_STEP;
+    const beam = ease((illumination - .34) / .66);
+    const tone = pearl ? mix(pigment, [249, 251, 252], .09 + beam * .59) : pigment;
+    const glint = clamp((.34 + variant * .055) * (.76 + illumination * .45) +
+      beam * (pearl ? .23 : .10));
 
     function ring(centerX, centerY, outside, inside) {
       const path = new Path2D();
@@ -414,20 +539,24 @@
     ctx.fillStyle = "#2117252d";
     ctx.shadowColor = "#2d203c60";
     ctx.shadowBlur = 2.8;
-    ctx.shadowOffsetX = .65;
-    ctx.shadowOffsetY = 1.45;
-    ctx.fill(ring(x, y + .45, outer, inner + 1.05));
+    const shadowDirection = DEFAULT_LIGHT_ANGLE + angle + Math.PI;
+    ctx.shadowOffsetX = Math.cos(shadowDirection) * 1.45;
+    ctx.shadowOffsetY = Math.sin(shadowDirection) * 1.45;
+    ctx.fill(ring(x, y, outer, inner + 1.05));
     ctx.shadowColor = "transparent";
 
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.translate(-x, -y);
     const side = ctx.createLinearGradient(15, 12, 50, 61);
-    side.addColorStop(0, rgb(mix(tone, [255, 255, 255], .20)));
+    side.addColorStop(0, rgb(mix(tone, [255, 255, 255], .14 + illumination * .15)));
     side.addColorStop(1, rgb(mix(tone, [24, 21, 39], .28)));
     ctx.fillStyle = side;
     ctx.fill(ring(x, y + .65, outer + .25, inner));
 
     const faceShape = ring(x, y, outer - .55, inner + 1.18);
     const face = ctx.createLinearGradient(16, 13, 53, 57);
-    face.addColorStop(0, rgb(mix(tone, [250, 253, 255], .07 + glint * .065)));
+    face.addColorStop(0, rgb(mix(tone, [250, 253, 255], .055 + glint * .10)));
     face.addColorStop(.53, rgb(tone));
     face.addColorStop(1, rgb(mix(tone, [24, 21, 39], .12)));
     ctx.fillStyle = face;
@@ -451,25 +580,30 @@
     const innerEdge = ctx.createLinearGradient(28, 22, 42, 47);
     innerEdge.addColorStop(0, rgb(mix(tone, [24, 19, 34], .45)));
     innerEdge.addColorStop(.54, rgb(mix(tone, [35, 27, 48], .18)));
-    innerEdge.addColorStop(1, rgb(mix(tone, [255, 255, 255], .40)));
+    innerEdge.addColorStop(1, rgb(mix(tone, [248, 252, 255], .25 + illumination * .26)));
     ctx.fillStyle = innerEdge;
     ctx.fill(ring(x, y, inner + 1.45, inner - .28));
 
     const edgeLight = ctx.createLinearGradient(13, 29, 36, 9);
     edgeLight.addColorStop(0, "#fffdf819");
-    edgeLight.addColorStop(.58, "rgba(255, 253, 248, " + (.28 + glint * .69) + ")");
+    edgeLight.addColorStop(.58, "rgba(255, 253, 248, " + clamp(.20 + glint * .56 + illumination * .21) + ")");
     edgeLight.addColorStop(1, "#fffdf82c");
     ctx.beginPath();
     ctx.arc(x, y, outer - 1.75, 3.44 + .075 * variant, 4.62 + .09 * variant);
     ctx.strokeStyle = edgeLight;
     ctx.lineCap = "round";
-    ctx.lineWidth = .92 + glint * .70;
+    ctx.lineWidth = .89 + glint * .75;
     ctx.stroke();
 
+    // The inward-facing lip catches light across the hole from the outer rim.
+    const lipLight = ctx.createLinearGradient(46, 38, 36, 48);
+    lipLight.addColorStop(0, "rgba(248, 252, 255, " + (.10 + illumination * .14) + ")");
+    lipLight.addColorStop(.53, "rgba(248, 252, 255, " + (.29 + illumination * .37 + (pearl ? beam * .24 : 0)) + ")");
+    lipLight.addColorStop(1, "rgba(248, 252, 255, .16)");
     ctx.beginPath();
-    ctx.arc(x, y, inner + .96, .48, 1.64);
-    ctx.strokeStyle = "#fffdf87a";
-    ctx.lineWidth = .82;
+    ctx.arc(x, y, inner + .96, .32, 1.78);
+    ctx.strokeStyle = lipLight;
+    ctx.lineWidth = .73 + illumination * .48;
     ctx.stroke();
 
     sprites.set(key, canvas);
@@ -477,7 +611,7 @@
   }
 
   function render(target, prepared, mask, full, showThrough) {
-    const { image, grid, cells, appearance, palette, scatter } = prepared;
+    const { image, grid, cells, appearance, palette, scatter, lighting, cover } = prepared;
     const { width, height, pitch, cols, rows } = grid;
     const ctx = target.getContext("2d");
     ctx.globalAlpha = 1;
@@ -485,42 +619,33 @@
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(image, 0, 0, target.width, target.height);
     const coverage = full ? null : maskCells(mask, grid);
-    const scaleX = target.width / width;
-    const scaleY = target.height / height;
-    const active = [];
+    const dx = pitch * target.width / width;
+    const dy = pitch * target.height / height;
     const usage = Array(palette.length).fill(0);
     const variation = scatter / 100;
+    const transparency = showThrough / 100;
+    const faceOpacity = 1 - .59 * transparency;
+    drawCover(ctx, cover, full ? null : mask, cols * dx, rows * dy, 1 - transparency);
 
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const index = row * cols + col;
         const material = appearance[index];
         if (!material || (!full && coverage[index * 4 + 3] < 54)) continue;
-        const x = col * pitch * scaleX;
-        const y = row * pitch * scaleY;
-        const dx = pitch * scaleX;
-        const dy = pitch * scaleY;
-        ctx.globalAlpha = (1 - .87 * showThrough / 100) * cells[index].alpha;
-        ctx.fillStyle = rgb(material.base);
-        ctx.fillRect(Math.round(x), Math.round(y), Math.round(x + dx) - Math.round(x),
-          Math.round(y + dy) - Math.round(y));
-        active.push({ index, x, y, dx, dy, material });
+
+        const jitter = (random(col, row, 92) * 4294967296) >>> 0;
+        const offsetX = ((jitter & 15) / 15 - .5) * (.045 + variation * .072);
+        const offsetY = (((jitter >>> 4) & 15) / 15 - .5) * (.045 + variation * .06);
+        const size = 1.215 + ((jitter >>> 8) & 7) * .012;
+        const tilt = 1 - ((jitter >>> 17) & 7) / 7 * .048;
+        const pigment = hsv(material.color);
+        const pearl = ((jitter >>> 22) & 31) < 5 && pigment.saturation < .32 && pigment.value > .57;
+        ctx.globalAlpha = material.opacity * cells[index].alpha * faceOpacity;
+        ctx.drawImage(beadSprite(material.color, (jitter >>> 14) % 8, lighting[index], pearl),
+          (col + .5 + offsetX - size * .5) * dx, (row + .5 + offsetY - size * tilt * .5) * dy,
+          dx * size, dy * size * tilt);
         usage[material.index]++;
       }
-    }
-
-    for (const { index, x, y, dx, dy, material } of active) {
-      const col = index % cols;
-      const row = Math.floor(index / cols);
-      const jitter = (random(col, row, 92) * 4294967296) >>> 0;
-      const offsetX = ((jitter & 15) / 15 - .5) * (.045 + variation * .072);
-      const offsetY = (((jitter >>> 4) & 15) / 15 - .5) * (.045 + variation * .06);
-      const size = 1.215 + ((jitter >>> 8) & 7) * .012;
-      const tilt = 1 - ((jitter >>> 17) & 7) / 7 * .048;
-      ctx.globalAlpha = material.opacity * cells[index].alpha;
-      ctx.drawImage(beadSprite(material.color, (jitter >>> 14) % 8),
-        x + (.5 + offsetX - size * .5) * dx, y + (.5 + offsetY - size * tilt * .5) * dy,
-        dx * size, dy * size * tilt);
     }
 
     ctx.globalAlpha = 1;
