@@ -1,13 +1,17 @@
 (() => {
   "use strict";
 
-  const { version, makeCanvas, prepare, render, luminance, rgb } = window.BeadMosaic;
+  const { version, makeCanvas, prepare, render, luminance, rgb } = window.Mosaic;
+  const materials = window.MosaicMaterials;
+  const defaultMaterial = materials.find(material => material.id === "beads" && material.renderer) ??
+    materials.find(material => material.renderer);
   const sliderIds = ["size", "accent", "scatter", "show-through", "brush-size"];
   const byId = id => document.getElementById(id);
   const ui = Object.fromEntries([
-    "preview", "stage", "frame", "cursor", "empty", "file", "brush", "erase", "undo", "redo",
+    "preview", "stage", "frame", "cursor", "preview-progress", "empty", "file", "brush", "erase", "undo", "redo",
     "compare", "clear", "reset", "download", "notice", "photo-name", "photo-size",
     "info-divider", "palette", "app-version", ...sliderIds,
+    "material-selectors",
     "export-dialog", "export-hint", "export-preview", "share-image", "save-file",
   ].map(id => [id, byId(id)]));
   const defaultMode = "natural";
@@ -15,10 +19,13 @@
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const showExportDialog = appleMobile && typeof ui["export-dialog"].showModal === "function";
   const saveByHolding = "长按下方图片，选择「存储到照片」。";
+  const previewCacheLimit = 2;
   let exportPreview = null;
   const state = {
     image: null, name: "", demo: false, scope: "local", mode: defaultMode, brush: "brush",
+    material: defaultMaterial,
     original: false, history: [], redo: [], stroke: null, mask: null, maskCtx: null,
+    maskRevision: 0, previewCache: new Map(),
     prepared: null, prepareKey: "", renderId: 0, loadId: 0, exportBusy: false, cursor: null,
   };
 
@@ -77,10 +84,12 @@
     }
     ctx.stroke();
     ctx.restore();
+    state.maskRevision++;
   }
 
   function clearMask() {
     state.maskCtx.clearRect(0, 0, state.mask.width, state.mask.height);
+    state.maskRevision++;
   }
 
   function rebuildMask() {
@@ -109,6 +118,8 @@
       state.name = name;
       state.demo = demo;
       state.prepared = null;
+      state.previewCache.clear();
+      state.maskRevision = 0;
       state.original = false;
       state.scope = demo ? "local" : "full";
       state.history = demo ? [{ kind: "demo" }] : [];
@@ -151,16 +162,149 @@
     loadImage(URL.createObjectURL(file), file.name);
   }
 
-  function getPrepared() {
+  function effectSettings() {
     const size = Number(ui.size.value);
     const accent = Number(ui.accent.value);
     const scatter = Number(ui.scatter.value);
-    const key = [size, state.mode, accent, scatter].join("/");
+    const showThrough = Number(ui["show-through"].value);
+    const { mode, material } = state;
+    const full = state.scope === "full";
+    // 整图渲染不读涂抹蒙版，局部编辑不必让整图缓存失效。
+    const key = [material.id, size, mode, accent, scatter, showThrough, full ? "full" : state.maskRevision].join("/");
+    return { size, mode, accent, scatter, showThrough, full, key };
+  }
+
+  function getPrepared({ size, mode, accent, scatter }) {
+    // 切换材质会重绘画布，继续使用这组照片取色和排布。
+    const key = [size, mode, accent, scatter].join("/");
     if (!state.prepared || state.prepareKey !== key) {
-      state.prepared = prepare(state.image, size, state.mode, accent, scatter, state.prepared);
+      state.prepared = prepare(state.image, size, mode, accent, scatter, state.prepared);
       state.prepareKey = key;
     }
     return state.prepared;
+  }
+
+  function setupMaterials() {
+    const groups = new Map();
+    for (const material of materials) {
+      if (!groups.has(material.category)) groups.set(material.category, []);
+      groups.get(material.category).push(material);
+    }
+
+    const panels = [];
+    const options = [];
+    const samples = new Map();
+    function positionOpenMenu() {
+      const open = panels.find(({ panel }) => panel.open);
+      if (!open) return;
+      const viewport = window.visualViewport;
+      const top = viewport?.offsetTop ?? 0;
+      const bottom = top + (viewport?.height ?? window.innerHeight);
+      const trigger = open.summary.getBoundingClientRect();
+      const above = trigger.top - top - 10;
+      const below = bottom - trigger.bottom - 10;
+      const desired = Math.min(285, open.list.scrollHeight + 2);
+      const upward = below < desired && above > below;
+      // 菜单独立于材质栏布局。按可见空间限制高度，避免把画布向下推。
+      open.panel.classList.toggle("opens-upward", upward);
+      open.panel.style.setProperty("--material-menu-space", Math.max(0, upward ? above : below) + "px");
+    }
+
+    function syncSelection() {
+      for (const { category, current, panel } of panels) {
+        const selected = state.material.category === category;
+        current.replaceChildren();
+        if (selected) {
+          const sample = samples.get(state.material.id);
+          if (sample) {
+            const thumbnail = makeCanvas(sample.width, sample.height);
+            thumbnail.className = "material-sample";
+            thumbnail.setAttribute("aria-hidden", "true");
+            thumbnail.getContext("2d").drawImage(sample, 0, 0);
+            current.append(thumbnail);
+          }
+          const name = document.createElement("span");
+          name.textContent = state.material.label;
+          current.append(name);
+        }
+        panel.classList.toggle("selected-material", selected);
+      }
+      for (const { material, button } of options) {
+        button.setAttribute("aria-pressed", String(material === state.material));
+      }
+    }
+
+    for (const [category, entries] of groups) {
+      const panel = document.createElement("details");
+      panel.className = "material-dropdown";
+      const summary = document.createElement("summary");
+      summary.className = "material-toggle";
+      const title = document.createElement("span");
+      title.className = "material-category-name";
+      title.textContent = category;
+      const current = document.createElement("span");
+      current.className = "material-selection";
+      summary.append(title, current);
+      const list = document.createElement("div");
+      list.className = "material-menu";
+      for (const material of entries) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "material-choice";
+        button.disabled = !material.renderer;
+        if (material.renderer && material.preview) {
+          const sample = material.preview();
+          sample.className = "material-sample";
+          sample.setAttribute("aria-hidden", "true");
+          button.append(sample);
+          samples.set(material.id, sample);
+        }
+        const name = document.createElement("span");
+        name.textContent = material.label;
+        button.append(name);
+        button.addEventListener("click", () => {
+          finishStroke();
+          const changed = state.material !== material;
+          state.material = material;
+          state.original = false;
+          syncSelection();
+          panel.open = false;
+          summary.focus({ preventScroll: true });
+          refreshButtons();
+          scheduleRender(changed);
+        });
+        list.append(button);
+        options.push({ material, button });
+      }
+      panel.append(summary, list);
+      panel.addEventListener("toggle", () => {
+        if (!panel.open) return;
+        for (const { panel: other } of panels) {
+          if (other !== panel) other.open = false;
+        }
+        positionOpenMenu();
+      });
+      ui["material-selectors"].append(panel);
+      panels.push({ category, current, panel, summary, list });
+    }
+    syncSelection();
+
+    const selectors = ui["material-selectors"];
+    document.addEventListener("pointerdown", event => {
+      if (selectors.contains(event.target)) return;
+      for (const { panel } of panels) panel.open = false;
+    });
+    selectors.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      const panel = event.target.closest(".material-dropdown[open]");
+      if (!panel) return;
+      panel.open = false;
+      panel.querySelector("summary").focus({ preventScroll: true });
+      event.preventDefault();
+    });
+    window.addEventListener("resize", positionOpenMenu);
+    window.addEventListener("scroll", positionOpenMenu, { passive: true });
+    window.visualViewport?.addEventListener("resize", positionOpenMenu);
   }
 
   function updatePalette(palette, usage, focusFrom = palette.length) {
@@ -186,22 +330,61 @@
     ui.palette.replaceChildren(...swatches);
   }
 
-  function scheduleRender() {
-    if (!state.image || state.renderId) return;
-    state.renderId = requestAnimationFrame(() => {
-      state.renderId = 0;
-      if (state.original) {
-        const ctx = ui.preview.getContext("2d");
-        ctx.clearRect(0, 0, ui.preview.width, ui.preview.height);
-        ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(state.image, 0, 0, ui.preview.width, ui.preview.height);
-        return;
-      }
-      const prepared = getPrepared();
-      const usage = render(ui.preview, prepared, state.mask, state.scope === "full",
-        Number(ui["show-through"].value));
-      updatePalette(prepared.palette, usage, prepared.focusFrom);
-    });
+  function effectFrame(settings) {
+    const cache = state.previewCache;
+    const hit = cache.get(settings.key);
+    if (hit) {
+      cache.delete(settings.key);
+      cache.set(settings.key, hit);
+      return hit;
+    }
+
+    let canvas;
+    // 只留最近两张效果帧，连续拖动或绘制时回收旧画布，避免缓存随操作增长。
+    if (cache.size >= previewCacheLimit) {
+      const [oldestKey, oldest] = cache.entries().next().value;
+      cache.delete(oldestKey);
+      canvas = oldest.canvas;
+    } else {
+      canvas = makeCanvas(ui.preview.width, ui.preview.height);
+    }
+    const prepared = getPrepared(settings);
+    const usage = render(canvas, prepared, state.mask, settings.full,
+      settings.showThrough, state.material.renderer);
+    const frame = { canvas, palette: prepared.palette, usage, focusFrom: prepared.focusFrom };
+    cache.set(settings.key, frame);
+    return frame;
+  }
+
+  function renderPreview() {
+    state.renderId = 0;
+    try {
+      const frame = state.original ? null : effectFrame(effectSettings());
+      const { width, height } = ui.preview;
+      const ctx = ui.preview.getContext("2d");
+      ctx.clearRect(0, 0, width, height);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(frame?.canvas ?? state.image, 0, 0, width, height);
+      if (frame) updatePalette(frame.palette, frame.usage, frame.focusFrom);
+    } finally {
+      ui["preview-progress"].hidden = true;
+      ui.preview.removeAttribute("aria-busy");
+    }
+  }
+
+  function scheduleRender(showProgress = false) {
+    if (!state.image) return;
+    if (showProgress && !state.previewCache.has(effectSettings().key)) {
+      cancelAnimationFrame(state.renderId);
+      ui["preview-progress"].hidden = false;
+      ui.preview.setAttribute("aria-busy", "true");
+      // 先让浏览器画出新的选项和等待提示，再开始消耗时间的材质渲染。
+      state.renderId = requestAnimationFrame(() => {
+        state.renderId = requestAnimationFrame(renderPreview);
+      });
+    } else if (!state.renderId) {
+      state.renderId = requestAnimationFrame(renderPreview);
+    }
   }
 
   function renderCursor() {
@@ -235,7 +418,10 @@
     ui.clear.disabled = !allowHistory || !lastAction || lastAction.kind === "clear";
     ui.compare.disabled = !state.image;
     ui.compare.setAttribute("aria-pressed", state.original);
-    ui.compare.querySelector("span").textContent = state.original ? "看效果" : "看原图";
+    const compareLabel = state.original ? "看效果" : "看原图";
+    ui.compare.setAttribute("aria-label", compareLabel);
+    ui.compare.title = compareLabel;
+    ui.compare.querySelector("use").setAttribute("href", state.original ? "#i-eye-off" : "#i-eye");
     ui.download.disabled = !state.image || state.exportBusy;
     renderCursor();
   }
@@ -362,16 +548,21 @@
       byId(id + "-value").value = input.value + (id === "size" ? "" : "%");
     }
     renderCursor();
-    scheduleRender();
   }
 
-  for (const id of sliderIds) ui[id].addEventListener("input", updateSliders);
+  for (const id of sliderIds) {
+    ui[id].addEventListener("input", () => {
+      updateSliders();
+      if (id !== "brush-size") scheduleRender();
+    });
+  }
 
   function restoreSettings() {
     for (const id of sliderIds) ui[id].value = ui[id].defaultValue;
     selectRadio("style", defaultMode);
     state.mode = defaultMode;
     updateSliders();
+    scheduleRender();
   }
   ui.reset.addEventListener("click", restoreSettings);
 
@@ -451,9 +642,8 @@
 
   ui.download.addEventListener("click", () => {
     const [width, height] = scaledSize(4096);
-    const stem = state.demo ? "拼豆示例" : state.name.replace(/\.[^.]+$/, "");
-    const filename = stem + "-拼豆.png";
-    const exportCanvas = makeCanvas(width, height);
+    const stem = state.demo ? "示例" : state.name.replace(/\.[^.]+$/, "");
+    const filename = stem + "-马赛克.png";
     state.exportBusy = true;
     refreshButtons();
     notice("正在生成 PNG…");
@@ -471,8 +661,15 @@
     }
 
     try {
-      render(exportCanvas, getPrepared(), state.mask, state.scope === "full",
-        Number(ui["show-through"].value));
+      const settings = effectSettings();
+      const cached = state.previewCache.get(settings.key)?.canvas;
+      if (cached?.width === width && cached.height === height) {
+        cached.toBlob(done, "image/png");
+        return;
+      }
+      const exportCanvas = makeCanvas(width, height);
+      render(exportCanvas, getPrepared(settings), state.mask, settings.full,
+        settings.showThrough, state.material.renderer);
       exportCanvas.toBlob(done, "image/png");
     } catch {
       done(null);
@@ -480,7 +677,7 @@
   });
 
   document.addEventListener("keydown", event => {
-    if (ui["export-dialog"].open || event.target.matches("input, textarea, [contenteditable]")) return;
+    if (ui["export-dialog"].open || event.target.matches("input, select, textarea, [contenteditable]")) return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey || event.metaKey) {
       if (key === "z" || key === "y") {
@@ -499,6 +696,7 @@
   new ResizeObserver(fitCanvas).observe(ui.stage);
   if (showExportDialog) ui.download.setAttribute("aria-haspopup", "dialog");
   ui["app-version"].textContent = version ? "v" + version : "版本未识别";
+  setupMaterials();
   restoreSettings();
   refreshButtons();
   if (window.BeadDemo) loadImage(window.BeadDemo, "窗光下的手写示例", true);
