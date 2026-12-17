@@ -143,11 +143,11 @@
     ctx.restore();
   }
 
-  function previewShell() {
+  function previewShell(palette) {
     return makeMaterialSample(tile => {
       const { color, index, light } = tile;
       return shellSprite(color, index % 12, light, chooseSurface(tile));
-    });
+    }, palette);
   }
 
   window.MosaicShellMaterial = {

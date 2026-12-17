@@ -119,6 +119,7 @@
       state.demo = demo;
       state.prepared = null;
       state.previewCache.clear();
+      updatePalette([], []);
       state.maskRevision = 0;
       state.original = false;
       state.scope = demo ? "local" : "full";
@@ -142,7 +143,7 @@
       ui["info-divider"].hidden = false;
       fitCanvas();
       refreshButtons();
-      scheduleRender();
+      scheduleRender(true);
       notice(demo ? "可在示例上试涂，也可以上传自己的照片。" : "照片已打开，可切换到局部涂抹，只覆盖你画过的位置。");
       if (!demo) URL.revokeObjectURL(url);
     };
@@ -194,6 +195,27 @@
     const panels = [];
     const options = [];
     const samples = new Map();
+    let sampleKey = "";
+
+    function labelSample(canvas) {
+      canvas.className = "material-sample";
+      canvas.setAttribute("aria-hidden", "true");
+      return canvas;
+    }
+
+    function updateSamples(palette) {
+      // 预览和菜单共用画布的色板。只在色值或重点色身份变化时重画小样。
+      const key = palette.map(({ color, isAccent }) => `${rgb(color)}/${Number(isAccent)}`).join("|");
+      if (key === sampleKey) return;
+      sampleKey = key;
+      for (const sample of samples.values()) {
+        const canvas = palette.length ? labelSample(sample.material.preview(palette)) : sample.fallback;
+        sample.canvas.replaceWith(canvas);
+        sample.canvas = canvas;
+      }
+      syncSelection();
+    }
+
     function positionOpenMenu() {
       const open = panels.find(({ panel }) => panel.open);
       if (!open) return;
@@ -215,11 +237,9 @@
         const selected = state.material.category === category;
         current.replaceChildren();
         if (selected) {
-          const sample = samples.get(state.material.id);
+          const sample = samples.get(state.material.id)?.canvas;
           if (sample) {
-            const thumbnail = makeCanvas(sample.width, sample.height);
-            thumbnail.className = "material-sample";
-            thumbnail.setAttribute("aria-hidden", "true");
+            const thumbnail = labelSample(makeCanvas(sample.width, sample.height));
             thumbnail.getContext("2d").drawImage(sample, 0, 0);
             current.append(thumbnail);
           }
@@ -253,11 +273,9 @@
         button.className = "material-choice";
         button.disabled = !material.renderer;
         if (material.renderer && material.preview) {
-          const sample = material.preview();
-          sample.className = "material-sample";
-          sample.setAttribute("aria-hidden", "true");
-          button.append(sample);
-          samples.set(material.id, sample);
+          const fallback = labelSample(material.preview());
+          button.append(fallback);
+          samples.set(material.id, { material, canvas: fallback, fallback });
         }
         const name = document.createElement("span");
         name.textContent = material.label;
@@ -305,6 +323,7 @@
     window.addEventListener("resize", positionOpenMenu);
     window.addEventListener("scroll", positionOpenMenu, { passive: true });
     window.visualViewport?.addEventListener("resize", positionOpenMenu);
+    return { updateSamples };
   }
 
   function updatePalette(palette, usage, focusFrom = palette.length) {
@@ -315,7 +334,9 @@
     const ordered = ranked.filter(entry => !highlights.includes(entry)).slice(0, limit - highlights.length)
       .concat(highlights)
       .sort((a, b) => luminance(b.color) - luminance(a.color));
-    const colors = ordered.map(({ color }) => rgb(color));
+    const visiblePalette = ordered.map(({ color, index }) => ({ color: color.map(Math.round), isAccent: index >= focusFrom }));
+    materialPicker.updateSamples(visiblePalette);
+    const colors = visiblePalette.map(({ color }) => rgb(color));
     if (ui.palette.dataset.colors === colors.join("|")) return;
     ui.palette.dataset.colors = colors.join("|");
     const swatches = colors.map(color => {
@@ -696,7 +717,7 @@
   new ResizeObserver(fitCanvas).observe(ui.stage);
   if (showExportDialog) ui.download.setAttribute("aria-haspopup", "dialog");
   ui["app-version"].textContent = version ? "v" + version : "版本未识别";
-  setupMaterials();
+  const materialPicker = setupMaterials();
   restoreSettings();
   refreshButtons();
   if (window.BeadDemo) loadImage(window.BeadDemo, "窗光下的手写示例", true);

@@ -153,9 +153,9 @@
       width * size, height * size * tilt);
   }
 
-  function previewBeads() {
+  function previewBeads(palette) {
     return makeMaterialSample(({ color, index, light, isAccent }) =>
-      beadSprite(color, index % 8, light, isAccent ? "pigment" : "pearl"));
+      beadSprite(color, index % 8, light, isAccent ? "pigment" : "pearl"), palette);
   }
 
   window.MosaicBeadMaterial = {

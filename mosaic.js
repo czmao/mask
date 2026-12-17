@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.8";
+  const version = "1.3.9";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
@@ -86,26 +86,31 @@
     return canvas;
   }
 
-  function makeMaterialSample(spriteFor) {
+  function makeMaterialSample(spriteFor, palette = []) {
     const canvas = makeCanvas(184, 106);
     const ctx = canvas.getContext("2d");
     const background = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    background.addColorStop(0, "#ece3f7");
-    background.addColorStop(1, "#d2c1ef");
+    const base = palette[0]?.color;
+    background.addColorStop(0, base ? rgb(mix([246, 244, 243], base, .12)) : "#ece3f7");
+    background.addColorStop(1, base ? rgb(mix([221, 217, 216], base, .20)) : "#d2c1ef");
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // 固定小样的配色、落点和光线，方便横向比较每种材质的形状与反光。
-    const colors = [
+    // 固定落点和光线让材质可直接对比，照片色板就绪前沿用默认配色。
+    const fallback = [
       [247, 243, 238], [173, 150, 217], [72, 52, 125], [214, 200, 231], [241, 229, 220], [126, 101, 170],
       [129, 104, 175], [235, 226, 246], [204, 183, 229], [104, 85, 158], [166, 142, 211], [240, 230, 237],
       [221, 201, 233], [104, 77, 151], [240, 233, 250], [181, 162, 222], [243, 231, 232], [191, 172, 218],
     ];
+    const pattern = [0, 3, 5, 1, 0, 4, 4, 0, 2, 5, 3, 1, 2, 5, 0, 3, 1, 4];
     const light = { level: 4, bearing: 0 };
-    colors.forEach((color, index) => {
+    fallback.forEach((defaultColor, index) => {
+      const swatch = palette[Math.round(pattern[index] * (palette.length - 1) / 5)];
+      const color = swatch?.color ?? defaultColor;
       const col = index % 6;
       const row = Math.floor(index / 6);
-      const sprite = spriteFor({ color, index, col, row, light, isAccent: luminance(color) < 155 });
+      const isAccent = swatch?.isAccent || luminance(color) < 155;
+      const sprite = spriteFor({ color, index, col, row, light, isAccent });
       ctx.drawImage(sprite, col * 29 + 4, row * 29 + 5, 35, 35);
     });
     return canvas;
