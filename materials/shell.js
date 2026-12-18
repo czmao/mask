@@ -10,6 +10,7 @@
   const glazed = { sheen: 1, opacityBoost: .18 };
   const satin = { sheen: .7, opacityBoost: .13 };
   const colored = { sheen: .47, opacityBoost: .09 };
+  const nacreTints = [[157, 228, 251], [184, 170, 250], [251, 171, 211], [255, 220, 155], [154, 239, 212]];
 
   function chooseSurface({ isAccent, col, row }) {
     if (isAccent) return colored;
@@ -33,6 +34,38 @@
     path.quadraticCurveTo(...point(13, 13), ...point(24, 12));
     path.closePath();
     return path;
+  }
+
+  function drawNacreGlints(ctx, variant, direction, ray, beam, sheen) {
+    const hx = Math.cos(ray);
+    const hy = Math.sin(ray);
+    ctx.lineCap = "round";
+    // 光碎在各层纹的短段上，位置随片变化。光线方向决定哪一侧显色更强。
+    for (let fleck = 0; fleck < 7; fleck++) {
+      const grain = random(variant, fleck, 435);
+      const x = (random(variant, fleck, 436) - .5) * 46 + hx * 9;
+      const y = (random(variant, fleck, 437) - .5) * 45 + hy * 9;
+      const span = 8 + grain * 14;
+      const rise = (random(variant, fleck, 438) - .55) * 5;
+      const facing = clamp(.62 + (x * hx + y * hy) / 42);
+      const strength = beam * sheen * facing * (.48 + .44 * grain);
+      const hue = (variant * 2 + fleck * 3 + Math.floor(direction / 3)) % nacreTints.length;
+      const from = nacreTints[hue];
+      const to = nacreTints[(hue + 1) % nacreTints.length];
+      const light = mix(from, [255, 253, 248], .52).map(Math.round);
+      const glint = ctx.createLinearGradient(x - span / 2, y, x + span / 2, y + rise);
+      glint.addColorStop(0, `rgba(${from.join(",")}, 0)`);
+      glint.addColorStop(.28, `rgba(${from.join(",")}, ${strength * .82})`);
+      glint.addColorStop(.54, `rgba(${light.join(",")}, ${strength})`);
+      glint.addColorStop(.80, `rgba(${to.join(",")}, ${strength * .66})`);
+      glint.addColorStop(1, `rgba(${to.join(",")}, 0)`);
+      ctx.beginPath();
+      ctx.moveTo(x - span / 2, y);
+      ctx.quadraticCurveTo(x, y - 2.6, x + span / 2, y + rise);
+      ctx.lineWidth = 1.45 + grain * 2.4;
+      ctx.strokeStyle = glint;
+      ctx.stroke();
+    }
   }
 
   function shellSprite(color, variant, { level, bearing }, { sheen }) {
@@ -82,7 +115,8 @@
     ctx.save();
     ctx.clip(face);
     ctx.translate(44, 44);
-    ctx.rotate(-.66 + .12 * (variant % 6));
+    const grainAngle = -.66 + .12 * (variant % 6);
+    ctx.rotate(grainAngle);
     // 珠光随受光强度变。宽色带和细层纹叠在原色上，深色片用更窄的反射范围。
     const nacre = ctx.createLinearGradient(0, -44, 0, 44);
     const bandShift = (variant % 4 - 1.5) * .055;
@@ -114,6 +148,7 @@
         ctx.translate(0, -1.6);
       }
     }
+    if (beam > .06) drawNacreGlints(ctx, variant, direction, angle - grainAngle, beam, sheen);
     ctx.restore();
 
     const polish = litGradient();
