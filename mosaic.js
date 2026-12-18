@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.16";
+  const version = "1.3.21";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
@@ -24,6 +24,7 @@
   ];
   const PALE_TINTS = [[0, 0, 0], [-7, -1, 11], [9, 1, -8], [-6, 4, 5], [6, -3, 5], [-2, -2, 9]];
   const coverLayers = new WeakMap();
+  const coverPixels = new WeakMap();
   const clamp = (value, low = 0, high = 1) => Math.max(low, Math.min(high, value));
   const lerp = (a, b, value) => a + (b - a) * value;
   const mix = (a, b, value) => a.map((channel, index) => lerp(channel, b[index], value));
@@ -123,12 +124,14 @@
     return { width, height, pitch, cols: Math.ceil(width / pitch), rows: Math.ceil(height / pitch) };
   }
 
-  function* sampleImage(image, grid) {
+  function* sampleImage(image, grid, size) {
     const { width, height, pitch, cols, rows } = grid;
-    const canvas = makeCanvas(cols * DETAIL, rows * DETAIL);
+    // 单元变大时提高单元内采样密度，让细笔画在取色前保留和默认网格接近的清晰度。
+    const detail = Math.max(DETAIL, Math.round(DETAIL * size / 15));
+    const canvas = makeCanvas(cols * detail, rows * detail);
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(image, 0, 0, width * DETAIL / pitch, height * DETAIL / pitch);
+    ctx.drawImage(image, 0, 0, width * detail / pitch, height * detail / pitch);
     const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const cells = [];
 
@@ -141,9 +144,9 @@
         let totalAlpha = 0;
         let paperWeight = 0;
 
-        for (let y = 0; y < DETAIL; y++) {
-          for (let x = 0; x < DETAIL; x++) {
-            const index = ((row * DETAIL + y) * canvas.width + col * DETAIL + x) * 4;
+        for (let y = 0; y < detail; y++) {
+          for (let x = 0; x < detail; x++) {
+            const index = ((row * detail + y) * canvas.width + col * detail + x) * 4;
             const alpha = data[index + 3] / 255;
             if (!alpha) continue;
 
@@ -218,7 +221,7 @@
           ease((pigmentCoverage - .004) / .023) * ease((bestSignal - .16) / .39);
         cells.push({
           mean, paper: lightTone, exposure, ink: ink / totalAlpha,
-          alpha: Math.min(1, totalAlpha / (DETAIL * DETAIL / 6)),
+          alpha: Math.min(1, totalAlpha / (detail * detail / 6)),
           coverage: pigmentCoverage, highlightInk,
           focus: focusWeight ? focus.map(value => value / focusWeight) : mean,
         });
@@ -325,7 +328,24 @@
       }
     }
     ctx.putImageData(pixels, 0, 0);
+    coverPixels.set(cover, pixels.data);
     return cover;
+  }
+
+  function sampleCover(cover, col, row) {
+    const { width, height } = cover;
+    const data = coverPixels.get(cover);
+    const read = (x, y) => {
+      const offset = (y * width + x) * 4;
+      return data[offset + 3] ? [data[offset], data[offset + 1], data[offset + 2]] : null;
+    };
+    const base = read(col, row);
+    const value = (x, y) => luminance(read(x, y) ?? base);
+    return {
+      base,
+      dx: (value(Math.min(width - 1, col + 1), row) - value(Math.max(0, col - 1), row)) / 2,
+      dy: (value(col, Math.min(height - 1, row + 1)) - value(col, Math.max(0, row - 1))) / 2,
+    };
   }
 
   function drawCover(ctx, cover, mask, width, height, opacity) {
@@ -757,7 +777,7 @@
   function* prepareSteps(image, size, mode, accent, scatter, previous) {
     const grid = gridFor(image, size);
     const sameSampling = previous?.image === image && previous.size === size;
-    const cells = sameSampling ? previous.cells : yield* sampleImage(image, grid);
+    const cells = sameSampling ? previous.cells : yield* sampleImage(image, grid, size);
     const lighting = sameSampling ? previous.lighting : estimateLighting(cells, grid);
     const cover = sameSampling ? previous.cover : prepareCover(cells, grid);
     yield;
@@ -820,6 +840,7 @@
     const variation = scatter / 100;
     const transparency = showThrough / 100;
     const faceOpacity = 1 - .59 * transparency;
+    const elevatedTiles = renderer.drawShadow ? [] : null;
     drawCover(ctx, cover, full ? null : mask, cols * dx, rows * dy, 1 - transparency);
 
     for (let row = 0; row < rows; row++) {
@@ -844,11 +865,26 @@
         placed[index] = fixedTone ? null : spriteTone(tone);
         const opacity = lerp(tile.opacity, 1, surface?.opacityBoost ?? 0);
         ctx.globalAlpha = opacity * cells[index].alpha * faceOpacity;
-        renderer.drawTile(ctx, { color: tone, surface, light, col, row, width: dx, height: dy, variation });
+        const tileData = { color: tone, surface, light, col, row, width: dx, height: dy, variation };
+        if (renderer.usesUnderpaint) tileData.underpaint = sampleCover(cover, col, row);
+        if (elevatedTiles) {
+          renderer.drawShadow(ctx, tileData);
+          elevatedTiles.push({ tileData, alpha: ctx.globalAlpha });
+        } else {
+          renderer.drawTile(ctx, tileData);
+        }
         usage[tile.index]++;
       }
     }
 
+    // 球体的投影先铺完，再叠球体本身，避免后画的球影落在相邻球面上。
+    if (elevatedTiles) {
+      for (const [index, { tileData, alpha }] of elevatedTiles.entries()) {
+        if (index % 8 === 0) yield;
+        ctx.globalAlpha = alpha;
+        renderer.drawTile(ctx, tileData);
+      }
+    }
     ctx.globalAlpha = 1;
     return usage;
   }

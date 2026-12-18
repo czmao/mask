@@ -7,7 +7,7 @@
       { id: "flock", label: "植绒" }, { id: "metal", label: "金属" }]],
     ["宝石与珠光", [{ id: "diamond", label: "钻石" }, { id: "gemstone", label: "宝石" },
       { id: "pearl", label: "珍珠" }]],
-    ["立体材质", [{ id: "water", label: "水珠" }, { id: "marble", label: "弹珠" },
+    ["立体材质", [{ id: "water", label: "水珠" }, window.MosaicMarbleMaterial,
       { id: "flower", label: "花朵" }]],
   ];
   window.MosaicMaterials = groups.flatMap(([category, items]) => items.map(material => ({ ...material, category })));
