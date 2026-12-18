@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.10";
+  const version = "1.3.11";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],

@@ -8,6 +8,32 @@
   } = materialTools;
   const sprites = new Map();
 
+  function strokeRim(ctx, { x, y, radius, angle, spread, width, color, strength }) {
+    const start = angle - spread;
+    const end = angle + spread;
+    const sheen = ctx.createLinearGradient(
+      x + Math.cos(start) * radius, y + Math.sin(start) * radius,
+      x + Math.cos(end) * radius, y + Math.sin(end) * radius);
+    const tint = color.map(Math.round).join(", ");
+    sheen.addColorStop(0, `rgba(${tint}, 0)`);
+    sheen.addColorStop(.24, `rgba(${tint}, ${strength * .53})`);
+    sheen.addColorStop(.52, `rgba(${tint}, ${strength})`);
+    sheen.addColorStop(.79, `rgba(${tint}, ${strength * .44})`);
+    sheen.addColorStop(1, `rgba(${tint}, 0)`);
+
+    ctx.beginPath();
+    ctx.arc(x, y, radius, start, end);
+    ctx.strokeStyle = sheen;
+    ctx.lineCap = "round";
+    // 细亮弧外留一点柔光，两道笔触走同一条圆周，避免出现横跨片面的光纹。
+    ctx.lineWidth = width + 1.1;
+    ctx.globalAlpha = .31;
+    ctx.stroke();
+    ctx.lineWidth = width;
+    ctx.globalAlpha = 1;
+    ctx.stroke();
+  }
+
   function beadSprite(color, variant, { level, bearing }, finish) {
     const pigment = spriteTone(color);
     const pearl = finish === "pearl";
@@ -70,22 +96,6 @@
     ctx.fillStyle = face;
     ctx.fill(faceShape);
 
-    ctx.save();
-    ctx.clip(faceShape);
-    ctx.translate(23.5 + variant * 1.36, 18 + (variant % 3) * 1.5);
-    ctx.rotate(-.79 + (variant % 5) * .13);
-    ctx.scale(1, .27 + (variant % 3) * .06);
-    const reflection = ctx.createRadialGradient(0, 0, 0, 0, 0, 24);
-    const reflectedLight = variant % 3 === 0 ? "235, 245, 255" : "255, 253, 245";
-    const faceGlint = glint * (isAccent ? .84 : 1);
-    reflection.addColorStop(0, "rgba(" + reflectedLight + ", " + faceGlint + ")");
-    reflection.addColorStop(.34, "rgba(" + reflectedLight + ", " + faceGlint * .72 + ")");
-    reflection.addColorStop(.73, "rgba(" + reflectedLight + ", " + faceGlint * .30 + ")");
-    reflection.addColorStop(1, "rgba(" + reflectedLight + ", 0)");
-    ctx.fillStyle = reflection;
-    ctx.fillRect(-24, -24, 48, 48);
-    ctx.restore();
-
     const innerEdge = ctx.createLinearGradient(28, 22, 42, 47);
     innerEdge.addColorStop(0, rgb(mix(tone, [24, 19, 34], .45 + beam * .055)));
     innerEdge.addColorStop(.54, rgb(mix(tone, [35, 27, 48], .18)));
@@ -93,27 +103,23 @@
     ctx.fillStyle = innerEdge;
     ctx.fill(ring(x, y, inner + 1.45, inner - .28));
 
-    const edgeLight = ctx.createLinearGradient(13, 29, 36, 9);
-    edgeLight.addColorStop(0, "#fffdf819");
-    edgeLight.addColorStop(.58, "rgba(255, 253, 248, " + clamp(.20 + glint * .56 + illumination * .21) + ")");
-    edgeLight.addColorStop(1, "#fffdf82c");
-    ctx.beginPath();
-    ctx.arc(x, y, outer - 1.75, 3.44 + .075 * variant, 4.62 + .09 * variant);
-    ctx.strokeStyle = edgeLight;
-    ctx.lineCap = "round";
-    ctx.lineWidth = .89 + glint * .75;
-    ctx.stroke();
-
-    // The inward-facing lip catches light across the hole from the outer rim.
-    const lipLight = ctx.createLinearGradient(46, 38, 36, 48);
-    lipLight.addColorStop(0, "rgba(248, 252, 255, " + (.10 + illumination * .14) + ")");
-    lipLight.addColorStop(.53, "rgba(248, 252, 255, " + (.29 + illumination * .37 + (pearl ? beam * .24 : 0)) + ")");
-    lipLight.addColorStop(1, "rgba(248, 252, 255, .16)");
-    ctx.beginPath();
-    ctx.arc(x, y, inner + .96, .32, 1.78);
-    ctx.strokeStyle = lipLight;
-    ctx.lineWidth = .73 + illumination * .48;
-    ctx.stroke();
+    // 外倒角朝外，孔壁朝内，所以同一束光分别在圆片两侧留下亮弧。
+    // 上方已按照片的光源方向旋转，这里只保留小幅材质差异。
+    const highlightAngle = DEFAULT_LIGHT_ANGLE + (variant - 3.5) * .04;
+    strokeRim(ctx, {
+      x, y, radius: outer - 1.15, angle: highlightAngle,
+      spread: .69 + illumination * .21 + (variant % 3) * .04,
+      width: .95 + glint * .72,
+      color: mix(tone, [255, 253, 248], isAccent ? .74 : .95),
+      strength: (.23 + glint * .45 + beam * .22) * (isAccent ? .72 : 1),
+    });
+    strokeRim(ctx, {
+      x, y, radius: inner + .70, angle: highlightAngle + Math.PI + .09,
+      spread: .60 + illumination * .18,
+      width: .77 + illumination * .54,
+      color: mix(tone, [248, 252, 255], isAccent ? .78 : .95),
+      strength: (.19 + glint * .34 + illumination * .24 + (pearl ? beam * .08 : 0)) * (isAccent ? .85 : 1),
+    });
 
     sprites.set(key, canvas);
     return canvas;
