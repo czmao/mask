@@ -171,16 +171,17 @@
     return surfaces[beadFinish(color, isAccent, light.level, variation, nearPigment, col, row)];
   }
 
-  function drawBead(ctx, { color, surface, light, col, row, width, height, variation }) {
-    const jitter = (random(col, row, 92) * 4294967296) >>> 0;
-    const offsetX = ((jitter & 15) / 15 - .5) * (.045 + variation * .072);
-    const offsetY = (((jitter >>> 4) & 15) / 15 - .5) * (.045 + variation * .06);
-    const size = 1.215 + ((jitter >>> 8) & 7) * .012;
-    const tilt = 1 - ((jitter >>> 17) & 7) / 7 * .048;
-    const variant = (jitter >>> 14) % 8;
+  function drawBead(ctx, { color, surface, light, col, row, width, height }) {
+    const seed = (random(col, row, 92) * 4294967296) >>> 0;
+    const variant = (seed >>> 14) % 8;
+    const turn = light.bearing * LIGHT_ANGLE_STEP;
+    const diameter = 2 * (beadRadius + .25);
+    const scale = Math.min(width, height) * .994 / diameter;
+    const x = (col + .5) * width - (beadX - .65 * Math.sin(turn)) * scale;
+    const y = (row + .5) * height - (beadY + .65 * Math.cos(turn)) * scale;
+    // 以侧壁圆心正放，实体沿横竖方向接近相切，孔径和珠光仍按每片原有变化取值。
     drawMaterialSprite(ctx, beadSprite(color, variant, light, surface.finish),
-      (col + .5 + offsetX - size * .5) * width, (row + .5 + offsetY - size * tilt * .5) * height,
-      width * size, height * size * tilt, beadFootprint(variant, light.bearing));
+      x, y, spriteSize * scale, spriteSize * scale, beadFootprint(variant, light.bearing));
   }
 
   function previewBeads(palette) {

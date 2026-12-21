@@ -3,7 +3,7 @@
 
   const { makeCanvas, rgb, materialTools } = window.Mosaic;
   const {
-    clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, drawMaterialSprite,
+    clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, drawCenteredSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
@@ -170,14 +170,11 @@
     return canvas;
   }
 
-  function drawShell(ctx, { color, surface, light, col, row, width, height }) {
+  function drawShell(ctx, tile) {
+    const { color, surface, light, col, row } = tile;
     const variant = Math.floor(random(col, row, 423) * 12);
-    // 小方片沿网格正放，层纹和珠光仍各自变化。
-    const edge = Math.min(width, height) * 1.22;
-    const x = (col + .5) * width;
-    const y = (row + .5) * height;
-    drawMaterialSprite(ctx, shellSprite(color, variant, light, surface), x - edge / 2, y - edge / 2,
-      edge, edge, footprints[variant % 4]);
+    // 按外弧最宽处定标，平行方片收拢，圆角保留自然留白。
+    drawCenteredSprite(ctx, shellSprite(color, variant, light, surface), tile, 1.32, footprints[variant % 4]);
   }
 
   function previewShell(palette) {

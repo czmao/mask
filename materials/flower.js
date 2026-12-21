@@ -2,7 +2,7 @@
   "use strict";
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
-  const { clamp, lerp, ease, spriteTone, makeMaterialSample, makeFootprint, drawMaterialSprite,
+  const { clamp, lerp, ease, spriteTone, makeMaterialSample, makeFootprint, drawCenteredSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const template = window.MosaicOrigamiPaper;
   const size = template.size;
@@ -80,12 +80,9 @@
     return sprite;
   }
 
-  function drawFlower(ctx, { color, light, col, row, width, height }) {
-    // 所有花瓣和切口按参考图的原方向放置，位置固定在对应网格中心。
-    const edge = Math.min(width, height) * 1.11;
-    const x = (col + .5) * width;
-    const y = (row + .5) * height;
-    drawMaterialSprite(ctx, flowerSprite(color, light), x - edge / 2, y - edge / 2, edge, edge, footprint);
+  function drawFlower(ctx, tile) {
+    // 原方向下，相邻的纸花相隔 104 个模板像素刚好错开瓣尖，凹口保留纸片的原形。
+    drawCenteredSprite(ctx, flowerSprite(tile.color, tile.light), tile, size / 104.5, footprint);
   }
 
   function previewFlowers(palette) {

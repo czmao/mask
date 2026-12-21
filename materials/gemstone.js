@@ -3,11 +3,12 @@
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
   const { plane, principalExit, surfaceRay } = window.MosaicFacetOptics;
-  const { clamp, lerp, mix, ease, spriteTone, makeMaterialSample, makeFootprint, drawMaterialSprite,
+  const { clamp, lerp, mix, ease, spriteTone, makeMaterialSample, makeFootprint, drawCenteredSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 104;
   const center = size / 2;
   const unit = 43;
+  const halfSide = .84;
   const refractiveIndex = 1.67;
   const surface = { opacityBoost: .44 };
   const sprites = new Map();
@@ -15,8 +16,8 @@
   const glintColor = [254, 255, 252];
 
   function stepCut() {
-    const outline = [[-.60, -.84], [.60, -.84], [.84, -.60], [.84, .60],
-      [.60, .84], [-.60, .84], [-.84, .60], [-.84, -.60]];
+    const outline = [[-.60, -halfSide], [.60, -halfSide], [halfSide, -.60], [halfSide, .60],
+      [.60, halfSide], [-.60, halfSide], [-halfSide, .60], [-halfSide, -.60]];
     const ring = (scale, z) => outline.map(([x, y]) => [x * scale, y * scale, z]);
     const join = (outer, inner) => outer.map((point, i) =>
       plane(point, outer[(i + 1) % outer.length], inner[i]));
@@ -162,14 +163,10 @@
     return sprite;
   }
 
-  function drawGem(ctx, { color, light, col, row, width, height }) {
-    // 宝石沿网格正放。单元宽高因画布取整有微差时，也沿用同一条边长。
-    const edge = Math.min(width, height) * 1.19;
-    const x = (col + .5) * width;
-    const y = (row + .5) * height;
-    const sprite = gemSprite(color, light);
+  function drawGem(ctx, tile) {
+    const sprite = gemSprite(tile.color, tile.light);
     footprint ??= makeFootprint(size, optics.pixels);
-    drawMaterialSprite(ctx, sprite, x - edge / 2, y - edge / 2, edge, edge, footprint);
+    drawCenteredSprite(ctx, sprite, tile, .996 * size / (2 * unit * halfSide), footprint);
   }
 
   function previewGem(palette) {

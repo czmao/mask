@@ -2,11 +2,12 @@
   "use strict";
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
-  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, drawMaterialSprite,
+  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, drawCenteredSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 64;
   const center = size / 2;
   const radius = 25.6;
+  const tileScale = .994 * size / (2 * radius);
   const glassIndex = 1.51;
   const orientationCount = 18;
   const neutralGround = { base: [220, 216, 209], dx: 0, dy: 0 };
@@ -324,21 +325,14 @@
     return canvas;
   }
 
-  function drawSprite(ctx, sprite, { col, row, width, height, variation }, scale, footprint = sprite) {
-    const x = (col + .5 + (random(col, row, 622) - .5) * (.047 + variation * .066)) * width;
-    const y = (row + .5 + (random(col, row, 623) - .5) * (.047 + variation * .066)) * height;
-    drawMaterialSprite(ctx, sprite, x - width * scale / 2, y - height * scale / 2,
-      width * scale, height * scale, footprint);
-  }
-
   function drawMarble(ctx, tile) {
     // 随机数来自固定的网格坐标。滑块重绘、撤销和 PNG 导出都保持这一颗的朝向。
     const orientation = Math.floor(random(tile.col, tile.row, 621) * orientationCount);
-    drawSprite(ctx, marbleSprite(tile.color, orientation, tile.light, tile.underpaint), tile, 1.17);
+    drawCenteredSprite(ctx, marbleSprite(tile.color, orientation, tile.light, tile.underpaint), tile, tileScale);
   }
 
   function drawShadow(ctx, tile) {
-    drawSprite(ctx, shadowSprite(tile.color, tile.light, tile.underpaint), tile, 1.36, null);
+    drawCenteredSprite(ctx, shadowSprite(tile.color, tile.light, tile.underpaint), tile, tileScale * (1.36 / 1.17), null);
   }
 
   function previewMarbles(palette) {

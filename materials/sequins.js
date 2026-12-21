@@ -3,7 +3,7 @@
 
   const { makeCanvas, rgb, materialTools } = window.Mosaic;
   const {
-    mix, ease, random, spriteTone, makeMaterialSample, drawMaterialSprite,
+    mix, ease, random, spriteTone, makeMaterialSample, drawCenteredSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
@@ -184,15 +184,11 @@
     return canvas;
   }
 
-  function drawSequin(ctx, { color, surface, light, col, row, width, height, variation }) {
+  function drawSequin(ctx, tile) {
+    const { color, surface, light, col, row } = tile;
     const variant = Math.floor(random(col, row, 511) * geometry.length);
-    const offsetX = (random(col, row, 512) - .5) * (.042 + variation * .048);
-    const offsetY = (random(col, row, 513) - .5) * (.042 + variation * .048);
-    const spriteWidth = width * 1.22;
-    const spriteHeight = height * (1.21 - (variant % 4) * .015);
-    drawMaterialSprite(ctx, sequinSprite(color, variant, light, surface),
-      (col + .5 + offsetX) * width - spriteWidth / 2, (row + .5 + offsetY) * height - spriteHeight / 2,
-      spriteWidth, spriteHeight, footprints[variant]);
+    drawCenteredSprite(ctx, sequinSprite(color, variant, light, surface), tile,
+      .995 * center / rimRadius, footprints[variant]);
   }
 
   function previewSequins(palette) {

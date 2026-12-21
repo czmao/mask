@@ -3,7 +3,7 @@
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
   const { plane, principalExit, surfaceRay } = window.MosaicFacetOptics;
-  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, makeFootprint, drawMaterialSprite,
+  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, makeFootprint, drawCenteredSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 128;
   const center = size / 2;
@@ -195,16 +195,12 @@
     return sprite;
   }
 
-  function drawDiamond(ctx, { color, light, col, row, width, height, variation }) {
+  function drawDiamond(ctx, tile) {
+    const { color, light, col, row } = tile;
     // 朝向由格点决定，同一颗钻石在切换设置和导出时不会重新抽样。
     const turn = Math.floor(random(col, row, 951) * turnCount);
-    const jitter = .021 + .037 * variation;
-    const x = (col + .5 + (random(col, row, 952) - .5) * jitter) * width;
-    const y = (row + .5 + (random(col, row, 953) - .5) * jitter) * height;
-    const scale = 1.16;
     const sprite = diamondSprite(color, turn, light);
-    drawMaterialSprite(ctx, sprite, x - width * scale / 2, y - height * scale / 2,
-      width * scale, height * scale, diamondFootprint(turn));
+    drawCenteredSprite(ctx, sprite, tile, .994 * size / (2 * radius), diamondFootprint(turn));
   }
 
   function previewDiamond(palette) {

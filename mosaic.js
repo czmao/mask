@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.43";
+  const version = "1.3.44";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
@@ -102,6 +102,14 @@
     const target = footprintTargets.get(ctx);
     if (target && footprint) target.drawImage(footprint, x, y, width, height);
     ctx.drawImage(sprite, x, y, width, height);
+  }
+
+  function drawCenteredSprite(ctx, sprite, { col, row, width, height }, scale, footprint = sprite) {
+    // 把实体尺寸按各自轮廓定标，格点和取色范围保持固定。以较短边为准，避免取整把形状拉长。
+    const edge = Math.min(width, height) * scale;
+    const x = (col + .5) * width;
+    const y = (row + .5) * height;
+    drawMaterialSprite(ctx, sprite, x - edge / 2, y - edge / 2, edge, edge, footprint);
   }
 
   function makeMaterialSample(spriteFor, palette = []) {
@@ -1108,7 +1116,7 @@
     version, makeCanvas, prepare, render, prepareSteps, renderSteps, luminance, rgb,
     materialTools: {
       clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample,
-      makeFootprint, drawMaterialSprite,
+      makeFootprint, drawMaterialSprite, drawCenteredSprite,
       LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
     },
   };

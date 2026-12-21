@@ -2,7 +2,7 @@
   "use strict";
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
-  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, makeFootprint, drawMaterialSprite,
+  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, makeFootprint, drawCenteredSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 76;
   const radius = 31.8;
@@ -137,13 +137,10 @@
     return canvas;
   }
 
-  function drawPearl(ctx, { color, light, col, row, width, height, variation }) {
+  function drawPearl(ctx, tile) {
+    const { color, light, col, row } = tile;
     const variant = Math.floor(random(col, row, 710) * 8);
-    const x = (col + .5 + (random(col, row, 711) - .5) * (.028 + .05 * variation)) * width;
-    const y = (row + .5 + (random(col, row, 712) - .5) * (.028 + .05 * variation)) * height;
-    const scale = 1.115;
-    drawMaterialSprite(ctx, pearlSprite(color, variant, light), x - width * scale / 2, y - height * scale / 2,
-      width * scale, height * scale, footprint);
+    drawCenteredSprite(ctx, pearlSprite(color, variant, light), tile, .994 * size / (2 * radius), footprint);
   }
 
   function previewPearls(palette) {
