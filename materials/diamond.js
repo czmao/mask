@@ -2,6 +2,7 @@
   "use strict";
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
+  const { plane, principalExit, surfaceRay } = window.MosaicFacetOptics;
   const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 128;
@@ -15,21 +16,6 @@
   const reflections = new Map();
   const setting = { opacityBoost: .35 };
   const indices = [2.407, 2.423, 2.451];
-
-  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const subtract = (a, b) => a.map((value, i) => value - b[i]);
-  const advance = (a, b, distance) =>
-    [a[0] + b[0] * distance, a[1] + b[1] * distance, a[2] + b[2] * distance];
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const length = a => Math.hypot(...a);
-
-  function plane(a, b, c) {
-    const normal = cross(subtract(b, a), subtract(c, a));
-    const sign = dot(normal, [a[0], a[1], a[2] + .24]) >= 0 ? 1 : -1;
-    const scale = sign / length(normal);
-    const unit = normal.map(value => value * scale);
-    return { normal: unit, offset: dot(unit, a), anchor: a.map((value, i) => (value + b[i] + c[i]) / 3) };
-  }
 
   function brilliantCut() {
     const tableZ = .18;
@@ -64,63 +50,10 @@
   }
 
   const cut = brilliantCut();
-  const view = [0, 0, -1];
-
-  function refract(ray, normal, eta) {
-    const cosine = -dot(ray, normal);
-    const discriminant = 1 - eta ** 2 * (1 - cosine ** 2);
-    if (discriminant < 0) return null;
-    const bend = eta * cosine - Math.sqrt(discriminant);
-    return [eta * ray[0] + bend * normal[0], eta * ray[1] + bend * normal[1], eta * ray[2] + bend * normal[2]];
-  }
-
-  function fresnel(inCosine, outCosine, eta) {
-    const s = (eta * inCosine - outCosine) / (eta * inCosine + outCosine);
-    const p = (inCosine - eta * outCosine) / (inCosine + eta * outCosine);
-    return (s * s + p * p) / 2;
-  }
-
-  function nextFace(point, ray, faces) {
-    let nearest = Infinity;
-    let normal = null;
-    for (const face of faces) {
-      const incidence = dot(ray, face.normal);
-      if (incidence <= 1e-7) continue;
-      const distance = (face.offset - dot(point, face.normal)) / incidence;
-      if (distance > 1e-6 && distance < nearest) {
-        nearest = distance;
-        normal = face.normal;
-      }
-    }
-    return { distance: nearest, normal };
-  }
-
-  function principalExit(point, entry, index, faces = cut.faces) {
-    let ray = refract(view, entry, 1 / index);
-    const surfaceWeight = fresnel(entry[2], -dot(ray, entry), 1 / index);
-    let weight = 1 - surfaceWeight;
-    let primary = null;
-    // 沿视线追踪亭部的全反射，仅保留主要出射光束。弱路径叠加容易把切面变成碎亮纹。
-    for (let bounce = 0; bounce < 5 && weight > .028; bounce++) {
-      const { normal, distance } = nextFace(point, ray, faces);
-      if (!normal) break;
-      point = advance(point, ray, distance);
-      const cosine = dot(ray, normal);
-      const passed = refract(ray, [-normal[0], -normal[1], -normal[2]], index);
-      if (passed) {
-        const returned = fresnel(cosine, dot(passed, normal), index);
-        const exits = weight * (1 - returned);
-        if (!primary || exits > primary.weight) primary = { ray: passed, weight: exits };
-        weight *= returned;
-      }
-      ray = advance(ray, normal, -2 * cosine);
-    }
-    return primary;
-  }
 
   function buildOptics() {
     const crownReturns = new Map(cut.crown.slice(1).map(face =>
-      [face, principalExit(face.anchor, face.normal, indices[1])]));
+      [face, principalExit(face.anchor, face.normal, indices[1], cut.faces)]));
     const pixels = [];
     for (let iy = 0; iy < size; iy++) {
       for (let ix = 0; ix < size; ix++) {
@@ -150,8 +83,8 @@
         // 主刻面先建立清楚的明暗边界，再用完整光路补足细节。
         const mainExit = isTable ? principalExit(point, normal, indices[1], cut.mainFaces) : crownReturns.get(entry);
         pixels.push({ offset: (iy * size + ix) * 4, coverage,
-          mainExit, surfaceRay: advance(view, normal, 2 * normal[2]),
-          spectrum: indices.map(index => principalExit(point, normal, index)) });
+          mainExit, surfaceRay: surfaceRay(normal),
+          spectrum: indices.map(index => principalExit(point, normal, index, cut.faces)) });
       }
     }
     return pixels;

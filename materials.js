@@ -4,7 +4,7 @@
   // 材质只决定如何画已经取好色的单元。色板、排布和覆盖区域由 mosaic.js 共用。
   const groups = [
     ["拼贴材质", [window.MosaicBeadMaterial, window.MosaicShellMaterial, window.MosaicSequinMaterial]],
-    ["宝石与珠光", [window.MosaicDiamondMaterial, { id: "gemstone", label: "宝石" },
+    ["宝石与珠光", [window.MosaicDiamondMaterial, window.MosaicGemstoneMaterial,
       window.MosaicPearlMaterial]],
     ["立体材质", [window.MosaicWaterMaterial, window.MosaicMarbleMaterial, window.MosaicFlowerMaterial]],
   ];
