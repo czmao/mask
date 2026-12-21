@@ -164,18 +164,13 @@
     return canvas;
   }
 
-  function drawShell(ctx, { color, surface, light, col, row, width, height, variation }) {
+  function drawShell(ctx, { color, surface, light, col, row, width, height }) {
     const variant = Math.floor(random(col, row, 423) * 12);
-    const angle = (random(col, row, 424) - .5) * (.085 + .05 * variation);
-    const offsetX = (random(col, row, 425) - .5) * .038;
-    const offsetY = (random(col, row, 426) - .5) * .038;
-    const scale = 1.22;
-    ctx.save();
-    ctx.translate((col + .5 + offsetX) * width, (row + .5 + offsetY) * height);
-    ctx.rotate(angle);
-    ctx.drawImage(shellSprite(color, variant, light, surface),
-      -width * scale / 2, -height * scale / 2, width * scale, height * scale);
-    ctx.restore();
+    // 小方片沿网格正放，层纹和珠光仍各自变化。
+    const edge = Math.min(width, height) * 1.22;
+    const x = (col + .5) * width;
+    const y = (row + .5) * height;
+    ctx.drawImage(shellSprite(color, variant, light, surface), x - edge / 2, y - edge / 2, edge, edge);
   }
 
   function previewShell(palette) {
