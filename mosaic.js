@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.28";
+  const version = "1.3.29";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
@@ -877,7 +877,7 @@
       }
     }
 
-    // 球体的投影先铺完，再叠球体本身，避免后画的球影落在相邻球面上。
+    // 立体材质的投影先铺完，再叠材质本身，避免阴影落在相邻材质表面。
     if (elevatedTiles) {
       for (const [index, { tileData, alpha }] of elevatedTiles.entries()) {
         if (index % 8 === 0) yield;
