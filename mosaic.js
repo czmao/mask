@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.41";
+  const version = "1.3.42";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
@@ -25,6 +25,7 @@
   const PALE_TINTS = [[0, 0, 0], [-7, -1, 11], [9, 1, -8], [-6, 4, 5], [6, -3, 5], [-2, -2, 9]];
   const coverLayers = new WeakMap();
   const coverPixels = new WeakMap();
+  const coverTextures = new WeakMap();
   const clamp = (value, low = 0, high = 1) => Math.max(low, Math.min(high, value));
   const lerp = (a, b, value) => a + (b - a) * value;
   const mix = (a, b, value) => a.map((channel, index) => lerp(channel, b[index], value));
@@ -124,6 +125,37 @@
     return { width, height, pitch, cols: Math.ceil(width / pitch), rows: Math.ceil(height / pitch) };
   }
 
+  function groundSample(pixels, totalAlpha) {
+    const histogram = new Map();
+    for (const { pixel: [r, g, b], alpha } of pixels) {
+      const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+      let bucket = histogram.get(key);
+      if (!bucket) histogram.set(key, bucket = [0, 0, 0, 0]);
+      bucket[0] += r * alpha;
+      bucket[1] += g * alpha;
+      bucket[2] += b * alpha;
+      bucket[3] += alpha;
+    }
+
+    const tones = Array.from(histogram.values(), ([r, g, b, mass]) => ({ color: [r / mass, g / mass, b / mass], mass }));
+    if (tones.length === 1) return { color: tones[0].color, share: 1 };
+    const candidates = [...tones].sort((a, b) => b.mass - a.mass).slice(0, 4);
+    let best;
+    for (const { color } of candidates) {
+      const sum = [0, 0, 0];
+      let support = 0;
+      for (const tone of tones) {
+        const weight = tone.mass * (1 - ease((toneDistance(color, tone.color) - 150) / 690));
+        support += weight;
+        for (let ch = 0; ch < 3; ch++) sum[ch] += tone.color[ch] * weight;
+      }
+      if (!best || support > best.share * totalAlpha) {
+        best = { color: sum.map(channel => channel / support), share: support / totalAlpha };
+      }
+    }
+    return best;
+  }
+
   function* sampleImage(image, grid, size) {
     const { width, height, pitch, cols, rows } = grid;
     // 单元变大时提高单元内采样密度，让细笔画在取色前保留和默认网格接近的清晰度。
@@ -220,7 +252,7 @@
         const highlightInk = ease((light - 174) / 53) *
           ease((pigmentCoverage - .004) / .023) * ease((bestSignal - .16) / .39);
         cells.push({
-          mean, paper: lightTone, exposure, ink: ink / totalAlpha,
+          mean, paper: lightTone, exposure, ink: ink / totalAlpha, ground: groundSample(pixels, totalAlpha),
           alpha: Math.min(1, totalAlpha / (detail * detail / 6)),
           coverage: pigmentCoverage, highlightInk,
           focus: focusWeight ? focus.map(value => value / focusWeight) : mean,
@@ -313,22 +345,147 @@
     });
   }
 
-  function prepareCover(cells, grid) {
-    const cover = makeCanvas(grid.cols, grid.rows);
-    const ctx = cover.getContext("2d");
-    const pixels = ctx.createImageData(grid.cols, grid.rows);
-    for (let channel = 0; channel < 3; channel++) {
-      // Estimate the surface color from the lighter samples, then suppress detail across cells.
-      const colors = cells.map(cell => cell ? cell.paper[channel] : null);
-      const smoothed = smoothGrid(smoothGrid(colors, grid, true), grid, false);
-      for (let i = 0; i < cells.length; i++) {
-        if (smoothed[i] === null) continue;
-        pixels.data[i * 4 + channel] = smoothed[i];
-        pixels.data[i * 4 + 3] = 255;
+  function nearbyCoverColor(cells, { cols, rows }, col, row) {
+    const local = cells[row * cols + col].ground;
+    const neighbors = [];
+    const candidates = new Map();
+    let total = 0;
+    for (let y = Math.max(0, row - 3); y <= Math.min(rows - 1, row + 3); y++) {
+      for (let x = Math.max(0, col - 3); x <= Math.min(cols - 1, col + 3); x++) {
+        const cell = cells[y * cols + x];
+        if (!cell) continue;
+        const { color, share } = cell.ground;
+        const distance = (x - col) ** 2 + (y - row) ** 2;
+        const weight = share * cell.alpha / (1 + .085 * distance);
+        total += weight;
+        neighbors.push({ color, weight });
+        const key = ((color[0] >> 4) << 8) | ((color[1] >> 4) << 4) | (color[2] >> 4);
+        if (weight > (candidates.get(key)?.weight ?? 0)) candidates.set(key, { color, weight });
       }
+    }
+
+    // 近邻中按面积合并相似颜色。笔画和小块重点色通常占得少，大块深色或彩色仍可作底。
+    let bestScore = -1;
+    let dominant = local.color;
+    for (const color of [local.color, ...Array.from(candidates.values(), entry => entry.color)]) {
+      // 两块大底色相接、支持接近时，保留当前所在一侧，避免底层在交界处来回跳色。
+      let score = color === local.color ? total * .06 : 0;
+      for (const neighbor of neighbors) {
+        score += neighbor.weight * (1 - ease((toneDistance(color, neighbor.color) - 280) / 1480));
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        dominant = color;
+      }
+    }
+
+    const sum = [0, 0, 0];
+    let mass = 0;
+    for (const neighbor of neighbors) {
+      const weight = neighbor.weight * (1 - ease(toneDistance(dominant, neighbor.color) / 1536));
+      mass += weight;
+      for (let ch = 0; ch < 3; ch++) sum[ch] += neighbor.color[ch] * weight;
+    }
+    const keepLocal = .76 * local.share * (1 - ease((toneDistance(dominant, local.color) - 300) / 1200));
+    return mix(sum.map(value => value / mass), local.color, keepLocal);
+  }
+
+  function* prepareCoverTexture(image, cells, grid, cover, colors) {
+    const { width, height, pitch, cols, rows } = grid;
+    const detail = Math.round(clamp(pitch, 12, 19));
+    const texture = makeCanvas(cols * detail, rows * detail);
+    const ctx = texture.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(image, 0, 0, width * detail / pitch, height * detail / pitch);
+    const stride = texture.width;
+    const original = ctx.getImageData(0, 0, texture.width, texture.height).data;
+    const tones = new Uint8Array(texture.width * texture.height);
+    const clean = new Uint8Array(cells.length);
+
+    for (let index = 0; index < cells.length; index++) {
+      if (index % 24 === 0) yield;
+      const cell = cells[index];
+      if (!cell) continue;
+      const start = (Math.floor(index / cols) * stride + index % cols) * detail;
+      const [r, g, b] = cell.ground.color;
+      let rejected = 0;
+      for (let y = 0; y < detail; y++) {
+        for (let x = 0; x < detail; x++) {
+          const pixel = start + y * stride + x;
+          const at = pixel * 4;
+          const dr = original[at] - r;
+          const dg = original[at + 1] - g;
+          const db = original[at + 2] - b;
+          tones[pixel] = Math.round(.213 * original[at] + .715 * original[at + 1] + .072 * original[at + 2]);
+          // 只从接近底色的干净小块取纹。墨迹、彩色边界和透明边缘让整块退出供纹候选。
+          if (original[at + 3] < 240 || Math.max(Math.abs(dr), Math.abs(dg), Math.abs(db)) > 21 ||
+            Math.max(Math.abs(dr - dg), Math.abs(dg - db), Math.abs(dr - db)) > 13) rejected++;
+        }
+      }
+      clean[index] = rejected === 0 ? 1 : 0;
+    }
+
+    ctx.clearRect(0, 0, texture.width, texture.height);
+    ctx.drawImage(cover, 0, 0, texture.width, texture.height);
+    const background = ctx.getImageData(0, 0, texture.width, texture.height);
+    for (let index = 0; index < colors.length; index++) {
+      if (index % 24 === 0) yield;
+      if (!colors[index]) continue;
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      let donor = -1;
+      let best = Infinity;
+      for (let y = Math.max(0, row - 3); y <= Math.min(rows - 1, row + 3); y++) {
+        for (let x = Math.max(0, col - 3); x <= Math.min(cols - 1, col + 3); x++) {
+          const id = y * cols + x;
+          if (!clean[id]) continue;
+          const distance = toneDistance(colors[index], cells[id].ground.color);
+          if (distance > 2200) continue;
+          const score = (x - col) ** 2 + (y - row) ** 2 + distance / 430;
+          if (score < best) {
+            best = score;
+            donor = id;
+          }
+        }
+      }
+      if (donor < 0) continue;
+
+      // 搬的是局部细纹的明度起伏。供纹片的整体亮度和颜色不会盖到接收片上。
+      const from = (Math.floor(donor / cols) * stride + donor % cols) * detail;
+      const to = (row * stride + col) * detail;
+      for (let y = 0; y < detail; y++) {
+        const sy = clamp(y, 2, detail - 3);
+        for (let x = 0; x < detail; x++) {
+          const sx = clamp(x, 2, detail - 3);
+          const pixel = from + sy * stride + sx;
+          const blur = (tones[pixel - 2] + tones[pixel + 2] + tones[pixel - 2 * stride] + tones[pixel + 2 * stride]) * .25;
+          const edge = clamp(Math.min(x + .5, y + .5, detail - x - .5, detail - y - .5) / 2, .35);
+          const grain = clamp((tones[pixel] - blur) * .94, -12, 12) * edge;
+          const at = (to + y * stride + x) * 4;
+          for (let ch = 0; ch < 3; ch++) background.data[at + ch] += grain;
+        }
+      }
+    }
+    ctx.putImageData(background, 0, 0);
+    return texture;
+  }
+
+  function* prepareCover(image, cells, grid) {
+    const { cols, rows } = grid;
+    const cover = makeCanvas(cols, rows);
+    const ctx = cover.getContext("2d");
+    const pixels = ctx.createImageData(cols, rows);
+    const colors = Array(cells.length).fill(null);
+    for (let i = 0; i < cells.length; i++) {
+      if (i % 16 === 0) yield;
+      if (!cells[i]) continue;
+      const color = nearbyCoverColor(cells, grid, i % cols, Math.floor(i / cols));
+      colors[i] = color;
+      pixels.data.set([...color, 255], i * 4);
     }
     ctx.putImageData(pixels, 0, 0);
     coverPixels.set(cover, pixels.data);
+    coverTextures.set(cover, yield* prepareCoverTexture(image, cells, grid, cover, colors));
     return cover;
   }
 
@@ -350,6 +507,7 @@
 
   function drawCover(ctx, cover, mask, width, height, opacity) {
     if (opacity <= 0) return;
+    const texture = coverTextures.get(cover) ?? cover;
     ctx.save();
     ctx.globalCompositeOperation = "source-atop";
     ctx.globalAlpha = opacity;
@@ -363,13 +521,13 @@
       const layerCtx = layer.getContext("2d");
       layerCtx.clearRect(0, 0, layer.width, layer.height);
       layerCtx.imageSmoothingQuality = "high";
-      layerCtx.drawImage(cover, 0, 0, width, height);
+      layerCtx.drawImage(texture, 0, 0, width, height);
       layerCtx.globalCompositeOperation = "destination-in";
       layerCtx.drawImage(mask, 0, 0, layer.width, layer.height);
       layerCtx.globalCompositeOperation = "source-over";
       ctx.drawImage(layer, 0, 0);
     } else {
-      ctx.drawImage(cover, 0, 0, width, height);
+      ctx.drawImage(texture, 0, 0, width, height);
     }
     ctx.restore();
   }
@@ -779,7 +937,7 @@
     const sameSampling = previous?.image === image && previous.size === size;
     const cells = sameSampling ? previous.cells : yield* sampleImage(image, grid, size);
     const lighting = sameSampling ? previous.lighting : estimateLighting(cells, grid);
-    const cover = sameSampling ? previous.cover : prepareCover(cells, grid);
+    const cover = sameSampling ? previous.cover : yield* prepareCover(image, cells, grid);
     yield;
     const strength = accent / 100;
     const spread = scatter / 100;
