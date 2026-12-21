@@ -6,8 +6,7 @@
     ["拼贴材质", [window.MosaicBeadMaterial, window.MosaicShellMaterial, window.MosaicSequinMaterial]],
     ["宝石与珠光", [{ id: "diamond", label: "钻石" }, { id: "gemstone", label: "宝石" },
       window.MosaicPearlMaterial]],
-    ["立体材质", [{ id: "water", label: "水珠" }, window.MosaicMarbleMaterial,
-      { id: "flower", label: "花朵" }]],
+    ["立体材质", [{ id: "water", label: "水珠" }, window.MosaicMarbleMaterial, window.MosaicFlowerMaterial]],
   ];
   window.MosaicMaterials = groups.flatMap(([category, items]) => items.map(material => ({ ...material, category })));
 })();
