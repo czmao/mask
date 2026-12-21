@@ -198,6 +198,6 @@
 
   window.MosaicSequinMaterial = {
     id: "sequins", label: "亮片", preview: previewSequins,
-    renderer: { chooseSurface, drawTile: drawSequin },
+    renderer: { layout: "staggered", chooseSurface, drawTile: drawSequin },
   };
 })();

@@ -81,7 +81,7 @@
   }
 
   function drawFlower(ctx, tile) {
-    // 原方向下，相邻的纸花相隔 104 个模板像素刚好错开瓣尖，凹口保留纸片的原形。
+    // 原方向的瓣尖在半格错排里避开相邻花瓣，保留纸片的凹口和轮廓。
     drawCenteredSprite(ctx, flowerSprite(tile.color, tile.light), tile, size / 104.5, footprint);
   }
 
@@ -91,6 +91,6 @@
 
   window.MosaicFlowerMaterial = {
     id: "flower", label: "折纸花", preview: previewFlowers,
-    renderer: { chooseSurface: () => surface, drawTile: drawFlower },
+    renderer: { layout: "staggered", chooseSurface: () => surface, drawTile: drawFlower },
   };
 })();

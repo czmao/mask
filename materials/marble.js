@@ -350,6 +350,6 @@
 
   window.MosaicMarbleMaterial = {
     id: "marble", label: "弹珠", preview: previewMarbles,
-    renderer: { usesUnderpaint: true, chooseSurface: () => clearGlass, drawShadow, drawTile: drawMarble },
+    renderer: { layout: "staggered", usesUnderpaint: true, chooseSurface: () => clearGlass, drawShadow, drawTile: drawMarble },
   };
 })();

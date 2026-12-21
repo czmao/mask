@@ -9,6 +9,7 @@
   const center = size / 2;
   const unit = 43;
   const halfSide = .84;
+  const rotation = Math.PI / 4;
   const refractiveIndex = 1.67;
   const surface = { opacityBoost: .44 };
   const sprites = new Map();
@@ -41,10 +42,15 @@
     const { crown, sides, faces } = stepCut();
     const crownRays = crown.map(face => surfaceRay(face.normal));
     const pixels = [];
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
     for (let row = 0; row < size; row++) {
       for (let col = 0; col < size; col++) {
-        let x = (col + .5 - center) / unit;
-        let y = (row + .5 - center) / unit;
+        const screenX = (col + .5 - center) / unit;
+        const screenY = (row + .5 - center) / unit;
+        // 把画布坐标逆旋到切工的局部坐标，轮廓和内部刻面一起转。
+        let x = screenX * cos + screenY * sin;
+        let y = screenY * cos - screenX * sin;
         let edge = -Infinity;
         for (const face of sides) edge = Math.max(edge, x * face.normal[0] + y * face.normal[1] - face.offset);
         const coverage = clamp(.50 - edge * unit);
@@ -75,7 +81,8 @@
   function lightMap(direction) {
     if (lighting.has(direction)) return lighting.get(direction);
     optics ??= buildOptics();
-    const angle = DEFAULT_LIGHT_ANGLE + direction * LIGHT_ANGLE_STEP;
+    // 光从照片的方向来。折射计算用局部方向，gemSprite 里的投影仍用画布方向。
+    const angle = DEFAULT_LIGHT_ANGLE + direction * LIGHT_ANGLE_STEP - rotation;
     const hx = Math.cos(angle);
     const hy = Math.sin(angle);
     const surface = optics.crownRays.map(([x, y, z]) => {
@@ -166,7 +173,8 @@
   function drawGem(ctx, tile) {
     const sprite = gemSprite(tile.color, tile.light);
     footprint ??= makeFootprint(size, optics.pixels);
-    drawCenteredSprite(ctx, sprite, tile, .996 * size / (2 * unit * halfSide), footprint);
+    // 用完整方片的对角线定宽，让错排后的长边相接，截角处保留小缝。
+    drawCenteredSprite(ctx, sprite, tile, .996 * size / (2 * unit * halfSide * Math.SQRT2), footprint);
   }
 
   function previewGem(palette) {
@@ -175,6 +183,6 @@
 
   window.MosaicGemstoneMaterial = {
     id: "gemstone", label: "宝石", preview: previewGem,
-    renderer: { chooseSurface: () => surface, drawTile: drawGem },
+    renderer: { layout: "diagonal", chooseSurface: () => surface, drawTile: drawGem },
   };
 })();

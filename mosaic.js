@@ -1,8 +1,10 @@
 (() => {
   "use strict";
 
-  const version = "1.3.44";
+  const version = "1.3.46";
   const DETAIL = 10;
+  // 圆片错开半格时按相切距离排，正方宝石转成菱形后只需半格排距。
+  const ROW_PITCH = { staggered: Math.sqrt(3) / 2, diagonal: .5 };
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
     [143, 146, 181], [77, 85, 149], [34, 44, 112],
@@ -27,6 +29,8 @@
   const coverPixels = new WeakMap();
   const coverTextures = new WeakMap();
   const footprintTargets = new WeakMap();
+  const tileSampling = new WeakMap();
+  const tileAppearance = new WeakMap();
   const clamp = (value, low = 0, high = 1) => Math.max(low, Math.min(high, value));
   const lerp = (a, b, value) => a + (b - a) * value;
   const mix = (a, b, value) => a.map((channel, index) => lerp(channel, b[index], value));
@@ -104,12 +108,11 @@
     ctx.drawImage(sprite, x, y, width, height);
   }
 
-  function drawCenteredSprite(ctx, sprite, { col, row, width, height }, scale, footprint = sprite) {
+  function drawCenteredSprite(ctx, sprite, tile, scale, footprint = sprite) {
+    const { col, row, width, height, centerX = (col + .5) * width, centerY = (row + .5) * height } = tile;
     // 把实体尺寸按各自轮廓定标，格点和取色范围保持固定。以较短边为准，避免取整把形状拉长。
     const edge = Math.min(width, height) * scale;
-    const x = (col + .5) * width;
-    const y = (row + .5) * height;
-    drawMaterialSprite(ctx, sprite, x - edge / 2, y - edge / 2, edge, edge, footprint);
+    drawMaterialSprite(ctx, sprite, centerX - edge / 2, centerY - edge / 2, edge, edge, footprint);
   }
 
   function makeMaterialSample(spriteFor, palette = []) {
@@ -142,11 +145,18 @@
     return canvas;
   }
 
-  function gridFor(image, size) {
+  function gridFor(image, size, rowRatio = 1) {
     const width = image.naturalWidth;
     const height = image.naturalHeight;
     const pitch = Math.max(width, height) * size / 1060;
-    return { width, height, pitch, cols: Math.ceil(width / pitch), rows: Math.ceil(height / pitch) };
+    const staggered = rowRatio < 1;
+    const rowPitch = pitch * rowRatio;
+    const cols = Math.ceil(width / pitch + (staggered ? .5 : 0));
+    return { width, height, pitch, rowPitch, cols, rows: Math.ceil(height / rowPitch), staggered };
+  }
+
+  function rowShift(grid, row) {
+    return grid.staggered && row % 2 ? -.5 : 0;
   }
 
   function groundSample(pixels, totalAlpha) {
@@ -181,17 +191,20 @@
   }
 
   function* sampleImage(image, grid, size) {
-    const { width, height, pitch, cols, rows } = grid;
+    const { width, height, pitch, rowPitch, cols, rows, staggered } = grid;
     // 单元变大时提高单元内采样密度，让细笔画在取色前保留和默认网格接近的清晰度。
-    const detail = Math.max(DETAIL, Math.round(DETAIL * size / 15));
-    const canvas = makeCanvas(cols * detail, rows * detail);
+    const resolution = Math.max(DETAIL, Math.round(DETAIL * size / 15));
+    const detail = staggered ? resolution + resolution % 2 : resolution;
+    const padding = staggered ? detail / 2 : 0;
+    const canvas = makeCanvas(cols * detail + padding, rows * detail);
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(image, 0, 0, width * detail / pitch, height * detail / pitch);
+    ctx.drawImage(image, padding, 0, width * detail / pitch, height * detail / rowPitch);
     const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const cells = [];
 
     for (let row = 0; row < rows; row++) {
+      const start = padding + rowShift(grid, row) * detail;
       for (let col = 0; col < cols; col++) {
         if ((row * cols + col) % 16 === 0) yield;
         const pixels = [];
@@ -202,7 +215,7 @@
 
         for (let y = 0; y < detail; y++) {
           for (let x = 0; x < detail; x++) {
-            const index = ((row * detail + y) * canvas.width + col * detail + x) * 4;
+            const index = ((row * detail + y) * canvas.width + start + col * detail + x) * 4;
             const alpha = data[index + 3] / 255;
             if (!alpha) continue;
 
@@ -288,11 +301,23 @@
   }
 
   function maskCells(mask, grid) {
-    const { width, height, pitch, cols, rows } = grid;
-    const reduced = makeCanvas(cols, rows);
+    const { width, height, pitch, rowPitch, cols, rows, staggered } = grid;
+    // 用两个半格还原错排后笔刷的覆盖位置，选区和照片取色共用同一落点。
+    const subdivisions = staggered ? 2 : 1;
+    const padding = staggered ? 1 : 0;
+    const reduced = makeCanvas(cols * subdivisions + padding, rows);
     const ctx = reduced.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(mask, 0, 0, width / pitch, height / pitch);
-    return ctx.getImageData(0, 0, cols, rows).data;
+    ctx.drawImage(mask, padding, 0, width * subdivisions / pitch, height / rowPitch);
+    const { data } = ctx.getImageData(0, 0, reduced.width, rows);
+    const coverage = new Uint8Array(cols * rows);
+    for (let row = 0; row < rows; row++) {
+      const start = row * reduced.width + padding + rowShift(grid, row) * subdivisions;
+      for (let col = 0; col < cols; col++) {
+        const offset = (start + col * subdivisions) * 4 + 3;
+        coverage[row * cols + col] = staggered ? (data[offset] + data[offset + 4]) / 2 : data[offset];
+      }
+    }
+    return coverage;
   }
 
   const SMOOTHING_KERNEL = [1, 4, 6, 4, 1];
@@ -340,8 +365,10 @@
     for (let i = 0; i < soft.length; i++) {
       if (soft[i] === null) continue;
       const contrast = clamp((soft[i] - middle) / Math.max(range, 25), -.5, .5);
-      momentX += (2 * (i % cols + .5) / cols - 1) * contrast;
-      momentY += (2 * (Math.floor(i / cols) + .5) / rows - 1) * contrast;
+      const row = Math.floor(i / cols);
+      const column = i % cols + .5 + rowShift(grid, row);
+      momentX += (2 * column * grid.pitch / grid.width - 1) * contrast;
+      momentY += (2 * (row + .5) * grid.rowPitch / grid.height - 1) * contrast;
     }
     const directionalConfidence = splitLight * ease((Math.hypot(momentX, momentY) / ordered.length - .04) / .10);
     const sceneAngle = Math.atan2(momentY, momentX);
@@ -513,19 +540,35 @@
     return cover;
   }
 
-  function sampleCover(cover, col, row) {
+  function sampleCover(cover, col, row, fallback) {
     const { width, height } = cover;
     const data = coverPixels.get(cover);
     const read = (x, y) => {
       const offset = (y * width + x) * 4;
       return data[offset + 3] ? [data[offset], data[offset + 1], data[offset + 2]] : null;
     };
-    const base = read(col, row);
-    const value = (x, y) => luminance(read(x, y) ?? base);
+    const sample = (x, y) => {
+      const px = clamp(x, 0, width - 1);
+      const py = clamp(y, 0, height - 1);
+      const left = Math.floor(px);
+      const top = Math.floor(py);
+      const topLeft = read(left, top);
+      if (px === left && py === top) return topLeft;
+      const right = Math.ceil(px);
+      const bottom = Math.ceil(py);
+      const topRight = read(right, top);
+      const lowerLeft = read(left, bottom);
+      const lowerRight = read(right, bottom);
+      const upper = topLeft && topRight ? mix(topLeft, topRight, px - left) : topLeft ?? topRight;
+      const lower = lowerLeft && lowerRight ? mix(lowerLeft, lowerRight, px - left) : lowerLeft ?? lowerRight;
+      return upper && lower ? mix(upper, lower, py - top) : upper ?? lower;
+    };
+    const base = sample(col, row) ?? fallback;
+    const value = (x, y) => luminance(sample(x, y) ?? base);
     return {
       base,
-      dx: (value(Math.min(width - 1, col + 1), row) - value(Math.max(0, col - 1), row)) / 2,
-      dy: (value(col, Math.min(height - 1, row + 1)) - value(col, Math.max(0, row - 1))) / 2,
+      dx: (value(col + 1, row) - value(col - 1, row)) / 2,
+      dy: (value(col, row + 1) - value(col, row - 1)) / 2,
     };
   }
 
@@ -674,6 +717,14 @@
     [0, -1], [1, -1], [-1, -1], [0, 1], [1, 1], [-1, 1], [-1, 0], [1, 0],
   ];
   const EDGE_NEIGHBORS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  const STAGGERED_EDGES = [
+    [...EDGE_NEIGHBORS, [1, -1], [1, 1]],
+    [...EDGE_NEIGHBORS, [-1, -1], [-1, 1]],
+  ];
+
+  function touchingOffsets(grid, row) {
+    return grid.staggered ? STAGGERED_EDGES[row % 2] : EDGE_NEIGHBORS;
+  }
 
   function breakColorPatterns(appearance, { cols, rows }, spacing) {
     // 有明显周期时才交换一对邻片，保留这一带的主色比例，同时打断规则落点。
@@ -776,7 +827,7 @@
 
     for (const { index, col, row, pigment, surface, paperLight } of candidates) {
       const adjacent = [];
-      for (const [dx, dy] of EDGE_NEIGHBORS) {
+      for (const [dx, dy] of touchingOffsets(grid, row)) {
         const x = col + dx;
         const y = row + dy;
         if (x < 0 || x >= cols || y < 0 || y >= rows) continue;
@@ -883,7 +934,8 @@
     return bestIndex;
   }
 
-  function separateNeighborTone(color, placed, cols, spread, level, col, row, primary) {
+  function separateNeighborTone(color, placed, grid, spread, level, col, row, primary) {
+    const { cols, staggered } = grid;
     const index = row * cols + col;
     const left = col > 0 ? placed[index - 1] : null;
     const above = placed[index - cols];
@@ -891,6 +943,8 @@
     const aboveTwo = placed[index - 2 * cols];
     const upperLeft = col > 0 ? placed[index - cols - 1] : null;
     const upperRight = col + 1 < cols ? placed[index - cols + 1] : null;
+    const offsetNeighbor = staggered ? (row % 2 ? upperLeft : upperRight) : null;
+    const verticalNeighbor = grid.rowPitch === grid.pitch / 2 ? aboveTwo : null;
     if (!left && !above && !leftTwo && !aboveTwo && !upperLeft && !upperRight) return color;
 
     const shade = 1 - level / (LIGHT_SCENE_LEVELS - 1);
@@ -909,8 +963,10 @@
       const shown = spriteTone(candidate);
       const leftMatch = similarity(shown, left);
       const aboveMatch = similarity(shown, above);
-      const direct = 2.6 * (leftMatch + aboveMatch) +
-        (leftMatch === 1 || aboveMatch === 1 ? 6 : 0);
+      const offsetMatch = similarity(shown, offsetNeighbor);
+      const verticalMatch = similarity(shown, verticalNeighbor);
+      const direct = 2.6 * (leftMatch + aboveMatch + offsetMatch) + 1.5 * verticalMatch +
+        (Math.max(leftMatch, aboveMatch, offsetMatch, verticalMatch) === 1 ? 6 : 0);
       const twoSteps = (.40 + 2.1 * horizontalCycle) * similarity(shown, leftTwo) +
         (.40 + 2.1 * verticalCycle) * similarity(shown, aboveTwo);
       const diagonal = (.34 + 1.8 * checker) * similarity(shown, upperLeft) +
@@ -956,6 +1012,36 @@
     return best;
   }
 
+  function inkTiles(arranged, cells, grid, strength, spread) {
+    const appearance = arranged.map((cell, index) => {
+      if (!cell) return null;
+      const spot = inkAppearance(cell, strength, index);
+      if (spot.index < 2) spot.color = pearlTone(spot.color, spread, cell.finish);
+      spot.isAccent = spot.index >= 2;
+      return spot;
+    });
+    return spaceAccents(appearance, cells, grid, spread);
+  }
+
+  function naturalTiles(colors, cells, arranged, grid, spread, palette, focusFrom) {
+    const bases = palette.slice(0, focusFrom);
+    const accents = palette.slice(focusFrom);
+    const appearance = colors.map((entry, cellIndex) => {
+      if (!entry) return null;
+      const useAccent = accents.length && (entry.isAccent || !bases.length);
+      const index = useAccent
+        ? focusFrom + closestColor(entry.color, accents)
+        : closestColor(entry.color, bases);
+      const exposure = cells[cellIndex].exposure;
+      const pigmentWeight = Math.max(.29 * ease((exposure - 1) / .85), .22 * arranged[cellIndex].highlightInk);
+      const swatch = palette[index] ?? entry.color;
+      const color = entry.isAccent ? mix(swatch, entry.color, pigmentWeight) : swatch;
+      const opacity = entry.isAccent ? .99 : lerp(.88, .73 + arranged[cellIndex].finish * .22, spread);
+      return { index, color, opacity, isAccent: entry.isAccent };
+    });
+    return spaceAccents(appearance, cells, grid, spread);
+  }
+
   function* prepareSteps(image, size, mode, accent, scatter, previous) {
     const grid = gridFor(image, size);
     const sameSampling = previous?.image === image && previous.size === size;
@@ -968,16 +1054,9 @@
     const arranged = sameSampling && previous.mode === mode && previous.scatter === scatter
       ? previous.arranged : arrangeColors(cells, grid, spread, mode);
     yield;
-    const common = { image, size, mode, scatter, grid, cells, arranged, lighting, cover };
+    const common = { image, size, mode, accent, scatter, grid, cells, arranged, lighting, cover };
     if (mode === "ink") {
-      const appearance = arranged.map((cell, index) => {
-        if (!cell) return null;
-        const spot = inkAppearance(cell, strength, index);
-        if (spot.index < 2) spot.color = pearlTone(spot.color, spread, cell.finish);
-        spot.isAccent = spot.index >= 2;
-        return spot;
-      });
-      return { ...common, palette: INK, appearance: spaceAccents(appearance, cells, grid, spread) };
+      return { ...common, palette: INK, appearance: inkTiles(arranged, cells, grid, strength, spread) };
     }
     const colors = arranged.map(cell => cell && naturalColor(cell, strength, spread));
     // 原照提供大致走势和主色。先建立底色、重点色的基准色板，再美化每片的落点与色值。
@@ -991,23 +1070,43 @@
     const accents = naturalPalette(accentColors, baseColors.length ? 13 : 18);
     const palette = [...bases, ...accents];
     yield;
-    const appearance = colors.map((entry, cellIndex) => {
-      if (!entry) return null;
-      const index = entry.isAccent
-        ? bases.length + closestColor(entry.color, accents)
-        : closestColor(entry.color, bases);
-      const exposure = cells[cellIndex].exposure;
-      const pigmentWeight = Math.max(.29 * ease((exposure - 1) / .85), .22 * arranged[cellIndex].highlightInk);
-      const color = entry.isAccent
-        ? mix(palette[index], entry.color, pigmentWeight) : palette[index];
-      const opacity = entry.isAccent ? .99 : lerp(.88, .73 + arranged[cellIndex].finish * .22, spread);
-      return { index, color, opacity, isAccent: entry.isAccent };
-    });
-    return { ...common, palette, appearance: spaceAccents(appearance, cells, grid, spread), focusFrom: bases.length };
+    const appearance = naturalTiles(colors, cells, arranged, grid, spread, palette, bases.length);
+    return { ...common, palette, appearance, focusFrom: bases.length };
+  }
+
+  function* staggeredTiles(prepared, rowRatio) {
+    let appearances = tileAppearance.get(prepared);
+    if (!appearances) tileAppearance.set(prepared, appearances = new Map());
+    if (appearances.has(rowRatio)) return appearances.get(rowRatio);
+    let sampling = tileSampling.get(prepared.cells);
+    if (!sampling) tileSampling.set(prepared.cells, sampling = new Map());
+    const { image, size, mode, accent, scatter, palette, focusFrom } = prepared;
+    if (!sampling.has(rowRatio)) {
+      // 色板与遮盖纹理继续共用。错排的每一片在实际落点取色和估算受光。
+      const grid = gridFor(image, size, rowRatio);
+      const cells = yield* sampleImage(image, grid, size);
+      sampling.set(rowRatio, { grid, cells, lighting: estimateLighting(cells, grid) });
+    }
+    const sampled = sampling.get(rowRatio);
+    const { grid, cells } = sampled;
+    const strength = accent / 100;
+    const spread = scatter / 100;
+    const arranged = arrangeColors(cells, grid, spread, mode);
+    yield;
+    const appearance = mode === "ink"
+      ? inkTiles(arranged, cells, grid, strength, spread)
+      : naturalTiles(arranged.map(cell => cell && naturalColor(cell, strength, spread)),
+        cells, arranged, grid, spread, palette, focusFrom);
+    const layout = { ...sampled, appearance };
+    appearances.set(rowRatio, layout);
+    return layout;
   }
 
   function* renderSteps(target, prepared, mask, full, showThrough, renderer) {
-    const { image, grid, cells, appearance, palette, scatter, lighting, cover } = prepared;
+    const { image, palette, scatter, cover } = prepared;
+    const rowRatio = ROW_PITCH[renderer.layout] ?? 1;
+    const layout = rowRatio === 1 ? prepared : yield* staggeredTiles(prepared, rowRatio);
+    const { grid, cells, appearance, lighting } = layout;
     const { width, height, pitch, cols, rows } = grid;
     const ctx = target.getContext("2d");
     ctx.globalAlpha = 1;
@@ -1022,8 +1121,8 @@
     const variation = scatter / 100;
     const transparency = showThrough / 100;
     const elevatedTiles = renderer.drawShadow ? [] : null;
-    const coverWidth = cols * dx;
-    const coverHeight = rows * dy;
+    const coverWidth = prepared.grid.cols * dx;
+    const coverHeight = prepared.grid.rows * dy;
     drawCover(ctx, cover, full ? null : mask, coverWidth, coverHeight, 1 - transparency);
 
     // 表面和实体轮廓分层。透出滑块只调孔和缝的底层，水珠等材质自身的透光仍通过干净底色表现。
@@ -1039,36 +1138,46 @@
     }
 
     for (let row = 0; row < rows; row++) {
+      const shift = rowShift(grid, row);
+      const neighbors = touchingOffsets(grid, row);
       for (let col = 0; col < cols; col++) {
         const index = row * cols + col;
         if (index % 8 === 0) yield;
         const tile = appearance[index];
-        if (!tile || (!full && coverage[index * 4 + 3] < 54)) continue;
+        if (!tile || (!full && coverage[index] < 54)) continue;
 
         const color = tile.color;
         const light = lighting[index];
-        const nearPigment = (col > 0 && appearance[index - 1]?.isAccent) ||
-          (col + 1 < cols && appearance[index + 1]?.isAccent) ||
-          appearance[index - cols]?.isAccent || appearance[index + cols]?.isAccent;
+        const nearPigment = neighbors.some(([offsetX, offsetY]) => {
+          const x = col + offsetX;
+          return x >= 0 && x < cols && appearance[index + offsetY * cols + offsetX]?.isAccent;
+        });
         const surface = renderer.chooseSurface?.({ color, isAccent: tile.isAccent, light, variation, nearPigment, col, row });
         const fixedTone = surface?.lockTone || (Math.min(...color) >= 235 && Math.max(...color) - Math.min(...color) <= 11);
         // 重点片用较窄的候选范围。材质可保留自己的纯白高光片。
         const primary = tile.isAccent && luminance(cells[index].paper) - luminance(color) >= 75;
         const tone = !fixedTone && variation
-          ? separateNeighborTone(color, placed, cols, variation, light.level, col, row, primary)
+          ? separateNeighborTone(color, placed, grid, variation, light.level, col, row, primary)
           : color;
         placed[index] = fixedTone ? null : spriteTone(tone);
         const opacity = lerp(tile.opacity, 1, surface?.opacityBoost ?? 0);
         paint.globalAlpha = opacity * cells[index].alpha;
-        const tileData = { color: tone, surface, light, col, row, width: dx, height: dy, variation };
-        if (renderer.usesUnderpaint) tileData.underpaint = sampleCover(cover, col, row);
+        const x = col + .5 + shift;
+        const y = (row + .5) * rowRatio;
+        const tileData = {
+          color: tone, surface, light, col, row, width: dx, height: dy, variation,
+          centerX: x * dx, centerY: y * dy,
+        };
+        if (renderer.usesUnderpaint) {
+          tileData.underpaint = sampleCover(cover, x - .5, y - .5, cells[index].ground.color);
+        }
         if (elevatedTiles) {
           renderer.drawShadow(paint, tileData);
           elevatedTiles.push({ tileData, alpha: paint.globalAlpha });
         } else {
           renderer.drawTile(paint, tileData);
         }
-        usage[tile.index]++;
+        if (usage[tile.index] !== undefined) usage[tile.index]++;
       }
     }
 

@@ -171,15 +171,17 @@
     return surfaces[beadFinish(color, isAccent, light.level, variation, nearPigment, col, row)];
   }
 
-  function drawBead(ctx, { color, surface, light, col, row, width, height }) {
+  function drawBead(ctx, tile) {
+    const { color, surface, light, col, row, width, height,
+      centerX = (col + .5) * width, centerY = (row + .5) * height } = tile;
     const seed = (random(col, row, 92) * 4294967296) >>> 0;
     const variant = (seed >>> 14) % 8;
     const turn = light.bearing * LIGHT_ANGLE_STEP;
     const diameter = 2 * (beadRadius + .25);
     const scale = Math.min(width, height) * .994 / diameter;
-    const x = (col + .5) * width - (beadX - .65 * Math.sin(turn)) * scale;
-    const y = (row + .5) * height - (beadY + .65 * Math.cos(turn)) * scale;
-    // 以侧壁圆心正放，实体沿横竖方向接近相切，孔径和珠光仍按每片原有变化取值。
+    const x = centerX - (beadX - .65 * Math.sin(turn)) * scale;
+    const y = centerY - (beadY + .65 * Math.cos(turn)) * scale;
+    // 以侧壁圆心对准错排的落点，孔径和珠光仍按每片原有变化取值。
     drawMaterialSprite(ctx, beadSprite(color, variant, light, surface.finish),
       x, y, spriteSize * scale, spriteSize * scale, beadFootprint(variant, light.bearing));
   }
@@ -191,6 +193,6 @@
 
   window.MosaicBeadMaterial = {
     id: "beads", label: "拼豆", preview: previewBeads,
-    renderer: { chooseSurface: chooseBeadSurface, drawTile: drawBead },
+    renderer: { layout: "staggered", chooseSurface: chooseBeadSurface, drawTile: drawBead },
   };
 })();

@@ -149,6 +149,6 @@
 
   window.MosaicPearlMaterial = {
     id: "pearl", label: "珍珠", preview: previewPearls,
-    renderer: { chooseSurface: () => coating, drawTile: drawPearl },
+    renderer: { layout: "staggered", chooseSurface: () => coating, drawTile: drawPearl },
   };
 })();
