@@ -81,12 +81,12 @@
     const { angle, width, length, fold, shoulder, petal } = shape;
     const facing = Math.cos(lightAngle - angle);
     const lateral = Math.sin(lightAngle - angle);
-    const lit = .27 + .26 * light + .13 * facing;
+    const lit = .23 + .24 * light + .07 * facing;
     const through = direct * ease((.28 - facing) / 1.16);
     const inLight = pigment.map(channel => channel * (.86 + .14 * light));
-    const root = mix(inLight, [102, 47, 78], .19 + .21 * pale);
+    const root = inLight.map(channel => channel * (.91 - .05 * pale));
     const middle = mix(inLight, [253, 244, 247], lit * (.42 + .47 * pale));
-    const tip = mix(middle, [255, 248, 250], .04 + .08 * light + .16 * through + .10 * pale);
+    const tip = mix(middle, [255, 248, 250], .04 + .06 * light + .08 * through + .08 * pale);
 
     ctx.save();
     ctx.translate(center, center);
@@ -103,17 +103,21 @@
     ctx.fill(petal);
     ctx.clip(petal);
 
-    // 宽而柔的瓣面亮区和短小的微卷阴影因瓣而异，模拟实拍中局部翻折的薄瓣。
-    const litSide = lateral * 6;
+    // 瓣面像浅碟：低处留同色柔影，抬起的内侧边缘朝向来光时形成局部亮面。
     const foldSide = shoulder * 2 - 1;
-    glaze(ctx, 23 + 7 * facing, litSide, 24, 13, .25 * lateral, [255, 248, 250],
-      (.12 + .16 * light + .13 * through) * (.58 + .42 * pale));
-    glaze(ctx, 21 + 12 * fold, 6 * foldSide - lateral * 4, 10 + 5 * shoulder, 4.5 + 3 * fold,
-      .72 * foldSide, mix(root, [87, 65, 89], .45), (.06 + .16 * fold) * (.70 + .45 * light));
+    // 受直射光的薄瓣会透进一部分光，软化凹处的阴影而保留边缘与瓣面的高低差。
+    const basin = mix(root.map(channel => channel * (.75 + .12 * pale)), middle, .46 * direct);
+    glaze(ctx, 19 + 5 * fold, 2.4 * lateral + 2 * foldSide, 16 + 3 * fold, 8.5 + shoulder * 2.5,
+      .17 * foldSide, basin, .28 + .15 * light + .06 * fold - .09 * direct);
+
+    const litSide = -11 * lateral + 2 * foldSide;
+    const lipX = 32 - 5.5 * facing + 2 * fold;
+    glaze(ctx, lipX, litSide, 13 - 3 * Math.abs(facing), 6 + 3 * Math.abs(facing),
+      .28 * lateral, [255, 249, 251], (.19 + .17 * light + .24 * through) * (.68 + .32 * pale));
     ctx.drawImage(tissueGrain, 0, -19);
 
-    const rimX = 30 + facing * 7;
-    const rimY = 12 * lateral + 2 * foldSide;
+    const rimX = lipX + 1.5;
+    const rimY = litSide * 1.33;
     const rim = ctx.createRadialGradient(rimX, rimY, 0, rimX, rimY, 19);
     rim.addColorStop(0, `rgba(255, 250, 252, ${.26 + .18 * light + .33 * through})`);
     rim.addColorStop(1, "rgba(255, 250, 252, 0)");
@@ -123,20 +127,26 @@
     ctx.restore();
   }
 
-  function paintStamens(ctx, pigment, light, pale, variant) {
+  function paintStamens(ctx, pigment, light, variant) {
     ctx.save();
     ctx.translate(center, center);
+    // 花心用对应的花瓣色压深，渐隐到瓣根，避免沿中心叠一圈固定色相。
+    const centerTint = pigment.map(channel => Math.round(channel * (.76 + .11 * light)));
+    const edgeTint = pigment.map(channel => Math.round(channel * (.83 + .09 * light)));
     const core = ctx.createRadialGradient(0, 0, .6, 0, 0, 10);
-    core.addColorStop(0, rgb(mix(pigment, [64, 28, 49], .54)));
-    core.addColorStop(.5, `rgba(${mix(pigment, [144, 54, 90], .55).map(Math.round).join(",")}, .63)`);
-    core.addColorStop(1, "rgba(135, 45, 86, 0)");
+    core.addColorStop(0, rgb(centerTint));
+    core.addColorStop(.5, `rgba(${edgeTint.join(",")}, .63)`);
+    core.addColorStop(1, `rgba(${edgeTint.join(",")}, 0)`);
     ctx.fillStyle = core;
     ctx.fillRect(-10, -10, 20, 20);
 
-    const filament = mix(pigment, [252, 235, 213], .64 + .23 * pale);
-    const pollen = mix(pigment, [246, 199, 126], (.48 + .28 * light) * (.58 + .42 * pale));
+    // 花丝固定为白色，花药固定为嫩黄。受光只改变它们的明暗，花瓣色板不会染到雄蕊。
+    const filament = rgb(mix([230, 231, 231], [255, 255, 253], light));
+    const anther = rgb(mix([230, 205, 126], [255, 241, 174], light));
     ctx.lineWidth = .69;
     ctx.lineCap = "round";
+    ctx.strokeStyle = filament;
+    ctx.fillStyle = anther;
     for (let i = 0; i < 15; i++) {
       const angle = i * 2.39996 + variant * .37;
       const reach = 4.2 + 9.8 * ((i + .5) / 15) ** .66 + 1.7 * (random(variant, i, 734) - .5);
@@ -145,11 +155,9 @@
       ctx.beginPath();
       ctx.moveTo(x * .15, y * .15);
       ctx.quadraticCurveTo(x * .48 - y * .11, y * .54 + x * .10, x, y);
-      ctx.strokeStyle = rgb(filament);
       ctx.stroke();
       ctx.beginPath();
       ctx.ellipse(x, y, .78 + .23 * random(variant, i, 735), .62, angle + .8, 0, Math.PI * 2);
-      ctx.fillStyle = rgb(mix(pollen, [255, 231, 169], .18 + .21 * light));
       ctx.fill();
     }
     ctx.restore();
@@ -172,14 +180,15 @@
 
     ctx.save();
     ctx.fillStyle = rgb(mix(pigment, [103, 64, 87], .21));
-    ctx.shadowColor = `rgba(43, 32, 45, ${.17 + .17 * direct})`;
-    ctx.shadowBlur = 2.25 + .55 * direct;
-    ctx.shadowOffsetX = -Math.cos(angle) * (1.1 + .7 * direct);
-    ctx.shadowOffsetY = -Math.sin(angle) * (1.1 + .7 * direct);
+    // 薄瓣贴近底面，阴影靠边收紧，暗处的浅色花瓣也能从纸色中分出来。
+    ctx.shadowColor = `rgba(43, 35, 44, ${.22 + .12 * pale + .11 * direct})`;
+    ctx.shadowBlur = 1.85 + .72 * direct;
+    ctx.shadowOffsetX = -Math.cos(angle) * (1.52 + .68 * direct);
+    ctx.shadowOffsetY = -Math.sin(angle) * (1.52 + .68 * direct);
     ctx.fill(outline);
     ctx.restore();
     for (const shape of petals) paintPetal(ctx, shape, pigment, light, direct, angle, pale);
-    paintStamens(ctx, pigment, light, pale, variant);
+    paintStamens(ctx, pigment, light, variant);
     sprites.set(key, canvas);
     return canvas;
   }
