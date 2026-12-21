@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.42";
+  const version = "1.3.43";
   const DETAIL = 10;
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
@@ -26,6 +26,7 @@
   const coverLayers = new WeakMap();
   const coverPixels = new WeakMap();
   const coverTextures = new WeakMap();
+  const footprintTargets = new WeakMap();
   const clamp = (value, low = 0, high = 1) => Math.max(low, Math.min(high, value));
   const lerp = (a, b, value) => a + (b - a) * value;
   const mix = (a, b, value) => a.map((channel, index) => lerp(channel, b[index], value));
@@ -86,6 +87,21 @@
     canvas.width = width;
     canvas.height = height;
     return canvas;
+  }
+
+  function makeFootprint(size, samples) {
+    const canvas = makeCanvas(size, size);
+    const ctx = canvas.getContext("2d");
+    const pixels = ctx.createImageData(size, size);
+    for (const { offset, coverage } of samples) pixels.data[offset + 3] = coverage * 255;
+    ctx.putImageData(pixels, 0, 0);
+    return canvas;
+  }
+
+  function drawMaterialSprite(ctx, sprite, x, y, width, height, footprint = sprite) {
+    const target = footprintTargets.get(ctx);
+    if (target && footprint) target.drawImage(footprint, x, y, width, height);
+    ctx.drawImage(sprite, x, y, width, height);
   }
 
   function makeMaterialSample(spriteFor, palette = []) {
@@ -997,9 +1013,22 @@
     const placed = Array(appearance.length).fill(null);
     const variation = scatter / 100;
     const transparency = showThrough / 100;
-    const faceOpacity = 1 - .59 * transparency;
     const elevatedTiles = renderer.drawShadow ? [] : null;
-    drawCover(ctx, cover, full ? null : mask, cols * dx, rows * dy, 1 - transparency);
+    const coverWidth = cols * dx;
+    const coverHeight = rows * dy;
+    drawCover(ctx, cover, full ? null : mask, coverWidth, coverHeight, 1 - transparency);
+
+    // 表面和实体轮廓分层。透出滑块只调孔和缝的底层，水珠等材质自身的透光仍通过干净底色表现。
+    const needsFootprint = !full || transparency > 0;
+    const material = needsFootprint ? makeCanvas(target.width, target.height) : target;
+    const paint = material.getContext("2d");
+    paint.imageSmoothingQuality = "high";
+    const footprint = needsFootprint ? makeCanvas(target.width, target.height) : null;
+    if (footprint) {
+      const coverageCtx = footprint.getContext("2d");
+      coverageCtx.imageSmoothingQuality = "high";
+      footprintTargets.set(paint, coverageCtx);
+    }
 
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
@@ -1022,14 +1051,14 @@
           : color;
         placed[index] = fixedTone ? null : spriteTone(tone);
         const opacity = lerp(tile.opacity, 1, surface?.opacityBoost ?? 0);
-        ctx.globalAlpha = opacity * cells[index].alpha * faceOpacity;
+        paint.globalAlpha = opacity * cells[index].alpha;
         const tileData = { color: tone, surface, light, col, row, width: dx, height: dy, variation };
         if (renderer.usesUnderpaint) tileData.underpaint = sampleCover(cover, col, row);
         if (elevatedTiles) {
-          renderer.drawShadow(ctx, tileData);
-          elevatedTiles.push({ tileData, alpha: ctx.globalAlpha });
+          renderer.drawShadow(paint, tileData);
+          elevatedTiles.push({ tileData, alpha: paint.globalAlpha });
         } else {
-          renderer.drawTile(ctx, tileData);
+          renderer.drawTile(paint, tileData);
         }
         usage[tile.index]++;
       }
@@ -1039,11 +1068,25 @@
     if (elevatedTiles) {
       for (const [index, { tileData, alpha }] of elevatedTiles.entries()) {
         if (index % 8 === 0) yield;
-        ctx.globalAlpha = alpha;
-        renderer.drawTile(ctx, tileData);
+        paint.globalAlpha = alpha;
+        renderer.drawTile(paint, tileData);
       }
     }
-    ctx.globalAlpha = 1;
+    paint.globalAlpha = 1;
+
+    if (footprint) {
+      const coverageCtx = footprintTargets.get(paint);
+      footprintTargets.delete(paint);
+      coverageCtx.globalCompositeOperation = "source-in";
+      coverageCtx.drawImage(coverTextures.get(cover) ?? cover, 0, 0, coverWidth, coverHeight);
+      ctx.save();
+      ctx.globalCompositeOperation = "source-atop";
+      ctx.drawImage(footprint, 0, 0);
+      ctx.restore();
+      ctx.drawImage(material, 0, 0);
+      footprint.width = 0;
+      material.width = 0;
+    }
     return usage;
   }
 
@@ -1065,6 +1108,7 @@
     version, makeCanvas, prepare, render, prepareSteps, renderSteps, luminance, rgb,
     materialTools: {
       clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample,
+      makeFootprint, drawMaterialSprite,
       LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
     },
   };

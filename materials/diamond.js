@@ -3,7 +3,7 @@
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
   const { plane, principalExit, surfaceRay } = window.MosaicFacetOptics;
-  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample,
+  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, makeFootprint, drawMaterialSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 128;
   const center = size / 2;
@@ -14,6 +14,7 @@
   const turnStep = step / turnCount;
   const sprites = new Map();
   const reflections = new Map();
+  const footprints = [];
   const setting = { opacityBoost: .35 };
   const indices = [2.407, 2.423, 2.451];
 
@@ -91,6 +92,20 @@
   }
 
   let optics;
+  let outline;
+
+  function diamondFootprint(turn) {
+    if (!footprints[turn]) {
+      outline ??= makeFootprint(size, optics);
+      const canvas = makeCanvas(size, size);
+      const ctx = canvas.getContext("2d");
+      ctx.translate(center, center);
+      ctx.rotate(turn * turnStep);
+      ctx.drawImage(outline, -center, -center);
+      footprints[turn] = canvas;
+    }
+    return footprints[turn];
+  }
 
   function lightAt([x, y, z], hx, hy) {
     const along = x * hx + y * hy;
@@ -187,8 +202,9 @@
     const x = (col + .5 + (random(col, row, 952) - .5) * jitter) * width;
     const y = (row + .5 + (random(col, row, 953) - .5) * jitter) * height;
     const scale = 1.16;
-    ctx.drawImage(diamondSprite(color, turn, light), x - width * scale / 2, y - height * scale / 2,
-      width * scale, height * scale);
+    const sprite = diamondSprite(color, turn, light);
+    drawMaterialSprite(ctx, sprite, x - width * scale / 2, y - height * scale / 2,
+      width * scale, height * scale, diamondFootprint(turn));
   }
 
   function previewDiamond(palette) {

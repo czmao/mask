@@ -3,10 +3,41 @@
 
   const { makeCanvas, luminance, rgb, materialTools } = window.Mosaic;
   const {
-    clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample,
+    clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample, drawMaterialSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
+  const footprints = new Map();
+  const spriteSize = 72;
+  const beadX = 35;
+  const beadY = 35.2;
+  const beadRadius = 26.5;
+  const holeRadius = variant => 10.2 + (variant % 4) * .41;
+
+  function ring(x, y, outside, inside) {
+    const path = new Path2D();
+    path.arc(x, y, outside, 0, Math.PI * 2);
+    path.moveTo(x + inside, y);
+    path.arc(x, y, inside, 0, Math.PI * 2, true);
+    return path;
+  }
+
+  function beadFootprint(variant, bearing) {
+    const direction = (bearing + 16) % 16;
+    const key = (variant % 4) * 16 + direction;
+    if (!footprints.has(key)) {
+      const canvas = makeCanvas(spriteSize, spriteSize);
+      const ctx = canvas.getContext("2d");
+      const inner = holeRadius(variant);
+      ctx.translate(beadX, beadY);
+      ctx.rotate(direction * LIGHT_ANGLE_STEP);
+      // 圆环实体由带厚度的侧壁和内缘组成；投影和空心都不计入遮盖轮廓。
+      ctx.fill(ring(0, .65, beadRadius + .25, inner));
+      ctx.fill(ring(0, 0, inner + 1.45, inner - .28));
+      footprints.set(key, canvas);
+    }
+    return footprints.get(key);
+  }
 
   function strokeRim(ctx, { x, y, radius, angle, spread, width, color, strength }) {
     const start = angle - spread;
@@ -44,12 +75,12 @@
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size >= 1200) sprites.delete(sprites.keys().next().value);
 
-    const canvas = makeCanvas(72, 72);
+    const canvas = makeCanvas(spriteSize, spriteSize);
     const ctx = canvas.getContext("2d");
-    const x = 35;
-    const y = 35.2;
-    const outer = 26.5;
-    const inner = 10.2 + (variant % 4) * .41;
+    const x = beadX;
+    const y = beadY;
+    const outer = beadRadius;
+    const inner = holeRadius(variant);
     const illumination = level / (LIGHT_SCENE_LEVELS - 1);
     const angle = direction * LIGHT_ANGLE_STEP;
     const beam = ease((illumination - .34) / .66);
@@ -59,14 +90,6 @@
     const faceTone = mix(tone, [28, 25, 32], (whiteTile ? .024 : .055) * pale * beam);
     const glint = clamp((.34 + variant * .055) * (.76 + illumination * .45) +
       beam * (pearl ? .23 : .10));
-
-    function ring(centerX, centerY, outside, inside) {
-      const path = new Path2D();
-      path.arc(centerX, centerY, outside, 0, Math.PI * 2);
-      path.moveTo(centerX + inside, centerY);
-      path.arc(centerX, centerY, inside, 0, Math.PI * 2, true);
-      return path;
-    }
 
     const transmittedShade = mix(tone, [46, 39, 49], .78).map(Math.round).join(",");
     ctx.fillStyle = "rgba(" + transmittedShade + ", " + (.12 + beam * .09) + ")";
@@ -154,9 +177,10 @@
     const offsetY = (((jitter >>> 4) & 15) / 15 - .5) * (.045 + variation * .06);
     const size = 1.215 + ((jitter >>> 8) & 7) * .012;
     const tilt = 1 - ((jitter >>> 17) & 7) / 7 * .048;
-    ctx.drawImage(beadSprite(color, (jitter >>> 14) % 8, light, surface.finish),
+    const variant = (jitter >>> 14) % 8;
+    drawMaterialSprite(ctx, beadSprite(color, variant, light, surface.finish),
       (col + .5 + offsetX - size * .5) * width, (row + .5 + offsetY - size * tilt * .5) * height,
-      width * size, height * size * tilt);
+      width * size, height * size * tilt, beadFootprint(variant, light.bearing));
   }
 
   function previewBeads(palette) {

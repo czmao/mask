@@ -2,7 +2,7 @@
   "use strict";
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
-  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample,
+  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, makeFootprint, drawMaterialSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 64;
   const center = size / 2;
@@ -55,6 +55,7 @@
   }
 
   const shapes = Array.from({ length: shapeCount }, (_, i) => dropShape(i));
+  const footprints = shapes.map(({ rays }) => makeFootprint(size, rays));
 
   function waterSprite(color, variant, { level, bearing }, underpaint = neutralGround) {
     const pigment = spriteTone(color);
@@ -138,22 +139,23 @@
     return canvas;
   }
 
-  function drawSprite(ctx, sprite, { col, row, width, height, variation }) {
+  function drawSprite(ctx, sprite, { col, row, width, height, variation }, footprint) {
     const jitter = .022 + .032 * variation;
     const x = (col + .5 + (random(col, row, 944) - .5) * jitter) * width;
     const y = (row + .5 + (random(col, row, 945) - .5) * jitter) * height;
     const scale = 1.13;
-    ctx.drawImage(sprite, x - width * scale / 2, y - height * scale / 2, width * scale, height * scale);
+    drawMaterialSprite(ctx, sprite, x - width * scale / 2, y - height * scale / 2,
+      width * scale, height * scale, footprint);
   }
 
   function drawWater(ctx, tile) {
     // 固定每格的细微形变，切换配置和导出时水珠保持原位置和形状。
     const variant = Math.floor(random(tile.col, tile.row, 946) * shapeCount);
-    drawSprite(ctx, waterSprite(tile.color, variant, tile.light, tile.underpaint), tile);
+    drawSprite(ctx, waterSprite(tile.color, variant, tile.light, tile.underpaint), tile, footprints[variant]);
   }
 
   function drawShadow(ctx, tile) {
-    drawSprite(ctx, shadowSprite(tile.light), tile);
+    drawSprite(ctx, shadowSprite(tile.light), tile, null);
   }
 
   function previewWater(palette) {

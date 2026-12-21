@@ -3,7 +3,7 @@
 
   const { makeCanvas, rgb, materialTools } = window.Mosaic;
   const {
-    clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample,
+    clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, drawMaterialSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
@@ -35,6 +35,12 @@
     path.closePath();
     return path;
   }
+
+  const footprints = Array.from({ length: 4 }, (_, variant) => {
+    const canvas = makeCanvas(88, 88);
+    canvas.getContext("2d").fill(shellOutline(1, variant));
+    return canvas;
+  });
 
   function drawNacreGlints(ctx, variant, direction, ray, beam, sheen) {
     const hx = Math.cos(ray);
@@ -170,7 +176,8 @@
     const edge = Math.min(width, height) * 1.22;
     const x = (col + .5) * width;
     const y = (row + .5) * height;
-    ctx.drawImage(shellSprite(color, variant, light, surface), x - edge / 2, y - edge / 2, edge, edge);
+    drawMaterialSprite(ctx, shellSprite(color, variant, light, surface), x - edge / 2, y - edge / 2,
+      edge, edge, footprints[variant % 4]);
   }
 
   function previewShell(palette) {

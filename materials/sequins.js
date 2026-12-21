@@ -3,7 +3,7 @@
 
   const { makeCanvas, rgb, materialTools } = window.Mosaic;
   const {
-    mix, ease, random, spriteTone, makeMaterialSample,
+    mix, ease, random, spriteTone, makeMaterialSample, drawMaterialSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
@@ -66,6 +66,15 @@
   }
 
   const geometry = tilts.map((_, variant) => cupGeometry(variant));
+  const hole = new Path2D();
+  hole.arc(center, center, 4.05, 0, Math.PI * 2);
+  const footprints = geometry.map(({ rim }) => {
+    const canvas = makeCanvas(88, 88);
+    const solid = new Path2D(rim);
+    solid.addPath(hole);
+    canvas.getContext("2d").fill(solid, "evenodd");
+    return canvas;
+  });
 
   function sampleStudio(normalX, normalY, hx, hy) {
     // 视线沿 +Z。把视线围绕归一化面法线反射，再把光线投影到光源的两个轴上。
@@ -161,8 +170,6 @@
     ctx.stroke(rim);
 
     // 穿线孔只有很窄的孔壁，孔心透出贴片下面的底色。
-    const hole = new Path2D();
-    hole.arc(center, center, 4.05, 0, Math.PI * 2);
     const lip = ctx.createLinearGradient(center + 4 * hx, center + 4 * hy, center - 4 * hx, center - 4 * hy);
     lip.addColorStop(0, rgb(mix(bottomTone, [27, 30, 46], .64)));
     lip.addColorStop(1, rgb(mix(bottomTone, [251, 251, 249], .25 + .37 * direct)));
@@ -183,9 +190,9 @@
     const offsetY = (random(col, row, 513) - .5) * (.042 + variation * .048);
     const spriteWidth = width * 1.22;
     const spriteHeight = height * (1.21 - (variant % 4) * .015);
-    ctx.drawImage(sequinSprite(color, variant, light, surface),
+    drawMaterialSprite(ctx, sequinSprite(color, variant, light, surface),
       (col + .5 + offsetX) * width - spriteWidth / 2, (row + .5 + offsetY) * height - spriteHeight / 2,
-      spriteWidth, spriteHeight);
+      spriteWidth, spriteHeight, footprints[variant]);
   }
 
   function previewSequins(palette) {

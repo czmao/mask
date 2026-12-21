@@ -2,7 +2,7 @@
   "use strict";
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
-  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample,
+  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, drawMaterialSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 64;
   const center = size / 2;
@@ -324,10 +324,11 @@
     return canvas;
   }
 
-  function drawSprite(ctx, sprite, { col, row, width, height, variation }, scale) {
+  function drawSprite(ctx, sprite, { col, row, width, height, variation }, scale, footprint = sprite) {
     const x = (col + .5 + (random(col, row, 622) - .5) * (.047 + variation * .066)) * width;
     const y = (row + .5 + (random(col, row, 623) - .5) * (.047 + variation * .066)) * height;
-    ctx.drawImage(sprite, x - width * scale / 2, y - height * scale / 2, width * scale, height * scale);
+    drawMaterialSprite(ctx, sprite, x - width * scale / 2, y - height * scale / 2,
+      width * scale, height * scale, footprint);
   }
 
   function drawMarble(ctx, tile) {
@@ -337,7 +338,7 @@
   }
 
   function drawShadow(ctx, tile) {
-    drawSprite(ctx, shadowSprite(tile.color, tile.light, tile.underpaint), tile, 1.36);
+    drawSprite(ctx, shadowSprite(tile.color, tile.light, tile.underpaint), tile, 1.36, null);
   }
 
   function previewMarbles(palette) {

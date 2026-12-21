@@ -3,7 +3,7 @@
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
   const { plane, principalExit, surfaceRay } = window.MosaicFacetOptics;
-  const { clamp, lerp, mix, ease, spriteTone, makeMaterialSample,
+  const { clamp, lerp, mix, ease, spriteTone, makeMaterialSample, makeFootprint, drawMaterialSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 104;
   const center = size / 2;
@@ -69,6 +69,7 @@
   }
 
   let optics;
+  let footprint;
 
   function lightMap(direction) {
     if (lighting.has(direction)) return lighting.get(direction);
@@ -166,7 +167,9 @@
     const edge = Math.min(width, height) * 1.19;
     const x = (col + .5) * width;
     const y = (row + .5) * height;
-    ctx.drawImage(gemSprite(color, light), x - edge / 2, y - edge / 2, edge, edge);
+    const sprite = gemSprite(color, light);
+    footprint ??= makeFootprint(size, optics.pixels);
+    drawMaterialSprite(ctx, sprite, x - edge / 2, y - edge / 2, edge, edge, footprint);
   }
 
   function previewGem(palette) {

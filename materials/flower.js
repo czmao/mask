@@ -2,7 +2,7 @@
   "use strict";
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
-  const { clamp, lerp, ease, spriteTone, makeMaterialSample,
+  const { clamp, lerp, ease, spriteTone, makeMaterialSample, makeFootprint, drawMaterialSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const template = window.MosaicOrigamiPaper;
   const size = template.size;
@@ -26,7 +26,7 @@
           offset: (y * size + x) * 4,
           u: (x + .5 - middle) / middle,
           v: (y + .5 - middle) / middle,
-          alpha,
+          coverage: alpha / 255,
           relief: (tone / 165) ** 1.16,
           brightPaper: ease((tone - 160) / 24),
         });
@@ -36,6 +36,7 @@
   }
 
   const paper = readPaper();
+  const footprint = makeFootprint(size, paper);
 
   function flowerSprite(color, { level, bearing }) {
     const pigment = spriteTone(color);
@@ -55,7 +56,7 @@
     const sheetCtx = sheet.getContext("2d");
     const pixels = sheetCtx.createImageData(size, size);
 
-    for (const { offset, u, v, alpha, relief, brightPaper } of paper) {
+    for (const { offset, u, v, coverage, relief, brightPaper } of paper) {
       const facing = clamp(.54 + (u * hx + v * hy) * .51);
       // 灰度取自参考图的折面、纸纹和层间暗影，体色沿用照片色板。
       const exposure = relief * (pigmentExposure + (facing - .5) * (.045 + .12 * direct));
@@ -64,7 +65,7 @@
       for (let ch = 0; ch < 3; ch++) {
         pixels.data[offset + ch] = lerp(clamp(pigment[ch] * exposure, 0, 255), paperWhite[ch], whitening);
       }
-      pixels.data[offset + 3] = alpha;
+      pixels.data[offset + 3] = coverage * 255;
     }
     sheetCtx.putImageData(pixels, 0, 0);
 
@@ -84,7 +85,7 @@
     const edge = Math.min(width, height) * 1.11;
     const x = (col + .5) * width;
     const y = (row + .5) * height;
-    ctx.drawImage(flowerSprite(color, light), x - edge / 2, y - edge / 2, edge, edge);
+    drawMaterialSprite(ctx, flowerSprite(color, light), x - edge / 2, y - edge / 2, edge, edge, footprint);
   }
 
   function previewFlowers(palette) {

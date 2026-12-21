@@ -2,7 +2,7 @@
   "use strict";
 
   const { makeCanvas, luminance, materialTools } = window.Mosaic;
-  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample,
+  const { clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, makeFootprint, drawMaterialSprite,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const size = 76;
   const radius = 31.8;
@@ -49,7 +49,7 @@
         const nx = u / sphereRadius;
         const ny = v / sphereRadius;
         const nz = Math.sqrt(Math.max(0, 1 - nx ** 2 - ny ** 2));
-        samples.push({ index: (y * size + x) * 4, nx, ny, nz, distance,
+        samples.push({ offset: (y * size + x) * 4, nx, ny, nz, distance,
           coverage: clamp((1 - distance) * radius + .5) });
       }
     }
@@ -57,6 +57,7 @@
   }
 
   const dome = makeDome();
+  const footprint = makeFootprint(size, dome);
 
   function reflectionField(direction, variant) {
     const key = direction * 8 + variant;
@@ -109,7 +110,7 @@
     const rimTint = mix(pigment, [230, 220, 234], .23 + .41 * pale);
 
     for (let i = 0; i < dome.length; i++) {
-      const { index, coverage, distance } = dome[i];
+      const { offset, coverage, distance } = dome[i];
       const { window, arc, haze, tint, form, darker, foot, bounce, along } = field[i];
       const contact = (1 - ease((distance - .986) / .055)) * (.035 + .12 * ease((-along - .28) / .68));
       const alpha = coverage + contact * (1 - coverage);
@@ -127,9 +128,9 @@
         const luster = lerp(innerBounce, reflected[channel], Math.max(keyLight, arcLight));
         const coloredSheen = lerp(rose[channel], aqua[channel], tint);
         const nacre = lerp(luster, coloredSheen, overtone);
-        pixels.data[index + channel] = lerp(shadowTint[channel], nacre, coverage / alpha);
+        pixels.data[offset + channel] = lerp(shadowTint[channel], nacre, coverage / alpha);
       }
-      pixels.data[index + 3] = 255 * alpha;
+      pixels.data[offset + 3] = 255 * alpha;
     }
     ctx.putImageData(pixels, 0, 0);
     sprites.set(key, canvas);
@@ -141,8 +142,8 @@
     const x = (col + .5 + (random(col, row, 711) - .5) * (.028 + .05 * variation)) * width;
     const y = (row + .5 + (random(col, row, 712) - .5) * (.028 + .05 * variation)) * height;
     const scale = 1.115;
-    ctx.drawImage(pearlSprite(color, variant, light), x - width * scale / 2, y - height * scale / 2,
-      width * scale, height * scale);
+    drawMaterialSprite(ctx, pearlSprite(color, variant, light), x - width * scale / 2, y - height * scale / 2,
+      width * scale, height * scale, footprint);
   }
 
   function previewPearls(palette) {
