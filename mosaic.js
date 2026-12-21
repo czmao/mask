@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.46";
+  const version = "1.3.47";
   const DETAIL = 10;
   // 圆片错开半格时按相切距离排，正方宝石转成菱形后只需半格排距。
   const ROW_PITCH = { staggered: Math.sqrt(3) / 2, diagonal: .5 };
