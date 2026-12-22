@@ -97,7 +97,10 @@
     const base = mix(pigment, metalDark, shade);
     const sheen = mix(base, foilTint, fill * (.32 + .24 * reflectivity) * (.25 + .55 * direct));
     const highlight = mix(foilTint, [255, 255, 252], .78 + .18 * key * direct);
-    return mix(sheen, highlight, key * (.62 + .38 * reflectivity) * (.20 + .80 * direct));
+    const reflection = mix(sheen, highlight, key * (.62 + .38 * reflectivity) * (.20 + .80 * direct));
+    // 只给能正好反到光箱的折面一点接近白色的峰值，保留其余折面的体色。
+    const glint = ease((key - .69) / .31) * direct * (.18 + .13 * reflectivity);
+    return mix(reflection, [255, 255, 253], glint);
   }
 
   function drawStarGlint(ctx, x, y, radius, alpha) {
@@ -125,6 +128,32 @@
     ctx.lineTo(-inner, -inner);
     ctx.closePath();
     ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, alpha * 1.15)})`;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFacetFlash(ctx, { path, inner, outer, key }, direct, reflectivity, variant) {
+    // 窄条白色光箱只映在一个最亮的折面内，保留附近原有的有色反光。
+    const strength = ease((key - .64) / .34) * direct * (.80 + .20 * reflectivity);
+    if (strength < .05) return;
+    const [x, y] = mix(inner, outer, .67);
+    const slope = Math.atan2(outer[1] - inner[1], outer[0] - inner[0]);
+    const length = 12 + (variant % 3) * 1.4;
+    ctx.save();
+    ctx.clip(path);
+    ctx.translate(x, y);
+    ctx.rotate(slope);
+    const reflection = ctx.createLinearGradient(0, -length, 0, length);
+    reflection.addColorStop(0, "rgba(255, 255, 252, 0)");
+    reflection.addColorStop(.25, `rgba(255, 255, 252, ${strength * .72})`);
+    reflection.addColorStop(.49, `rgba(255, 255, 252, ${strength})`);
+    reflection.addColorStop(.76, `rgba(255, 255, 252, ${strength * .72})`);
+    reflection.addColorStop(1, "rgba(255, 255, 252, 0)");
+    ctx.fillStyle = reflection;
+    ctx.beginPath();
+    ctx.moveTo(-.7, -length);
+    ctx.bezierCurveTo(2.8, -length * .49, 2.8, length * .34, .7, length);
+    ctx.bezierCurveTo(-1.7, length * .63, -2.1, -length * .37, -.7, -length);
     ctx.fill();
     ctx.restore();
   }
@@ -157,16 +186,25 @@
     ctx.restore();
 
     const litCreases = [];
+    let strongestFacet;
     for (const { path, crease, normalX, normalY, inner, outer } of facets) {
       const studio = sampleStudio(normalX, normalY, hx, hy);
       const tone = reflectedTone(pigment, foilTint, studio, direct, reflectivity);
       const facet = ctx.createLinearGradient(...outer, ...inner);
-      facet.addColorStop(0, rgb(mix(tone, foilTint, .03 + .10 * studio.key * direct)));
+      const rimTint = mix(tone, foilTint, .03 + .10 * studio.key * direct);
+      const flash = ease((studio.key - .51) / .49) * direct * (.36 + .18 * reflectivity);
+      facet.addColorStop(0, rgb(mix(rimTint, [255, 255, 253], flash * .58)));
+      if (flash > 0) {
+        // 靠近外唇的一小段镜面反光更亮，顺斜面方向很快收回到原色。
+        facet.addColorStop(.12, rgb(mix(mix(rimTint, tone, .12 / .63), [255, 255, 253], flash)));
+        facet.addColorStop(.35, rgb(mix(mix(rimTint, tone, .35 / .63), [255, 255, 253], flash * .10)));
+      }
       facet.addColorStop(.63, rgb(tone));
       facet.addColorStop(1, rgb(mix(tone, [28, 31, 47], .075)));
       ctx.fillStyle = facet;
       ctx.fill(path);
       if (studio.key > .40) litCreases.push({ crease, light: studio.key * direct });
+      if (studio.key > (strongestFacet?.key ?? .64)) strongestFacet = { path, inner, outer, key: studio.key };
     }
 
     // 浅底也按自己的法线取光。略有倾斜的片子可以让整块六边形接到光箱。
@@ -183,7 +221,7 @@
     ctx.lineWidth = .92;
     ctx.strokeStyle = rgb(mix(foilTint, [255, 254, 250], .84));
     for (const { crease, light: reflect } of litCreases) {
-      ctx.globalAlpha = reflect * .62;
+      ctx.globalAlpha = reflect * (.62 + .17 * reflect);
       ctx.stroke(crease);
     }
     ctx.globalAlpha = 1;
@@ -196,6 +234,7 @@
     ctx.strokeStyle = edge;
     ctx.lineWidth = 1.05;
     ctx.stroke(rim);
+    if (strongestFacet) drawFacetFlash(ctx, strongestFacet, direct, reflectivity, variant);
 
     // 穿线孔只有很窄的孔壁，孔心透出贴片下面的底色。
     const lip = ctx.createLinearGradient(center + 4 * hx, center + 4 * hy, center - 4 * hx, center - 4 * hy);
