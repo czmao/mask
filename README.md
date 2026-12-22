@@ -47,9 +47,9 @@
 
 各材质在 `materials/` 中实现，在 `index.html` 载入后加入 `materials.js` 的对应分组。填写名称和 `renderer.drawTile(ctx, tile)` 就能启用材质。每个单元会收到取好色的 `color`、网格坐标 `col` 和 `row`、以画布像素计的单元尺寸 `width` 和 `height`、受光信息 `light` 以及跳色比例 `variation`。渲染器负责形状、厚度、透明度、反光和阴影。若修改画布的状态，应在同一个单元内恢复。
 
-可选的 `renderer.chooseSurface(tile)` 用于确定高光或透光等表面效果。返回的 `surface` 会传回绘制函数，其中 `lockTone` 可保留某个单元的原色，`opacityBoost` 可提高该单元的覆盖度。`preview(palette)` 可调用 `Mosaic.materialTools.makeMaterialSample(spriteFor, palette)` 生成材质小样。小样先显示默认配色，画布色板就绪后使用「共用色板」中的颜色。各材质共用落点与光线，便于对比形状和质感。
+可选的 `renderer.chooseSurface(tile)` 用于确定高光或透光等表面效果。返回的 `surface` 会传回绘制函数，其中 `lockTone` 可保留某个单元的原色，`opacityBoost` 可提高该单元的覆盖度。`preview(palette)` 可调用 `Mosaic.materialTools.makeMaterialSample(spriteFor, palette, { layout, scale })` 生成材质小样，排布和缩放参数可省略。小样先显示默认配色，画布色板就绪后使用「共用色板」中的颜色。
 
-贝壳按方格排齐。设置 `renderer.layout` 为 `"staggered"` 时，相邻两排横向错开半格，缩短排距。`"diagonal"` 是给对角竖放的方形宝石用的布局，排距是半格。错排后按实际落点取色与判断笔刷覆盖，继续共用同一张照片的色板和底纹。材质用 `tile.centerX` 和 `tile.centerY` 确定落点。
+拼豆、亮片和贝壳按方格排齐。设置 `renderer.layout` 为 `"staggered"` 时，相邻两排横向错开半格，缩短排距。`"diagonal"` 是给对角竖放的方形宝石用的布局，排距是半格。错排后按实际落点取色与判断笔刷覆盖，继续共用同一张照片的色板和底纹。材质用 `tile.centerX` 和 `tile.centerY` 确定落点。
 
 透明材质可设置 `renderer.usesUnderpaint` 读取单元附近的平滑底色和亮度梯度。`materialTools.drawMaterialSprite` 接收独立的实体轮廓，遮盖底色在实体下保留，孔洞和投影仍允许底图透出。可选的 `renderer.drawShadow(ctx, tile)` 会在所有片面绘制前铺好投影，避免阴影盖到邻近材质表面。
 

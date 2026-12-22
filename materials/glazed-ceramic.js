@@ -11,6 +11,7 @@
   const radius = 50;
   const width = Math.sqrt(3) * radius;
   const scale = .988 * size / width;
+  const layout = "staggered";
   const variants = 6;
   const sprites = new Map();
   const glazeSurface = { opacityBoost: .94 };
@@ -154,11 +155,12 @@
   }
 
   function previewCeramic(palette) {
-    return makeMaterialSample(({ color, index, light }) => ceramicSprite(color, index % variants, light), palette);
+    return makeMaterialSample(({ color, index, light }) => ceramicSprite(color, index % variants, light),
+      palette, { layout, scale });
   }
 
   window.MosaicCeramicMaterial = {
     id: "ceramic", label: "釉面瓷片", preview: previewCeramic,
-    renderer: { layout: "staggered", chooseSurface: () => glazeSurface, drawTile: drawCeramic },
+    renderer: { layout, chooseSurface: () => glazeSurface, drawTile: drawCeramic },
   };
 })();

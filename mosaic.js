@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.48";
+  const version = "1.3.49";
   const DETAIL = 10;
   // 圆片错开半格时按相切距离排，正方宝石转成菱形后只需半格排距。
   const ROW_PITCH = { staggered: Math.sqrt(3) / 2, diagonal: .5 };
@@ -115,7 +115,7 @@
     drawMaterialSprite(ctx, sprite, centerX - edge / 2, centerY - edge / 2, edge, edge, footprint);
   }
 
-  function makeMaterialSample(spriteFor, palette = []) {
+  function makeMaterialSample(spriteFor, palette = [], { layout, scale = 35 / 29 } = {}) {
     const canvas = makeCanvas(184, 106);
     const ctx = canvas.getContext("2d");
     const background = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
@@ -133,6 +133,12 @@
     ];
     const pattern = [0, 3, 5, 1, 0, 4, 4, 0, 2, 5, 3, 1, 2, 5, 0, 3, 1, 4];
     const light = { level: 4, bearing: 0 };
+    const pitch = 29;
+    const rowRatio = ROW_PITCH[layout] ?? 1;
+    const grid = { staggered: rowRatio < 1 };
+    const rowPitch = pitch * rowRatio;
+    const edge = pitch * scale;
+    const topCenter = grid.staggered ? canvas.height / 2 - rowPitch : 22.5;
     fallback.forEach((defaultColor, index) => {
       const swatch = palette[Math.round(pattern[index] * (palette.length - 1) / 5)];
       const color = swatch?.color ?? defaultColor;
@@ -140,7 +146,9 @@
       const row = Math.floor(index / 6);
       const isAccent = swatch?.isAccent || luminance(color) < 155;
       const sprite = spriteFor({ color, index, col, row, light, isAccent });
-      ctx.drawImage(sprite, col * 29 + 4, row * 29 + 5, 35, 35);
+      const centerX = 21.5 + (col + rowShift(grid, row)) * pitch;
+      const centerY = topCenter + row * rowPitch;
+      ctx.drawImage(sprite, centerX - edge / 2, centerY - edge / 2, edge, edge);
     });
     return canvas;
   }

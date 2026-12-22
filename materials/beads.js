@@ -194,7 +194,7 @@
     const scale = Math.min(width, height) * .994 / diameter;
     const x = centerX - (beadX - .65 * Math.sin(turn)) * scale;
     const y = centerY - (beadY + .65 * Math.cos(turn)) * scale;
-    // 以侧壁圆心对准错排的落点，孔径和珠光仍按每片原有变化取值。
+    // 以侧壁圆心对准方格的落点，孔径和珠光仍按每片原有变化取值。
     drawMaterialSprite(ctx, beadSprite(color, variant, light, surface.finish),
       x, y, spriteSize * scale, spriteSize * scale, beadFootprint(variant, light.bearing));
   }
@@ -206,6 +206,6 @@
 
   window.MosaicBeadMaterial = {
     id: "beads", label: "拼豆", preview: previewBeads,
-    renderer: { layout: "staggered", chooseSurface: chooseBeadSurface, drawTile: drawBead },
+    renderer: { chooseSurface: chooseBeadSurface, drawTile: drawBead },
   };
 })();
