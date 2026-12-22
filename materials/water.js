@@ -166,6 +166,6 @@
 
   window.MosaicWaterMaterial = {
     id: "water", label: "水珠", preview: previewWater,
-    renderer: { layout: "staggered", usesUnderpaint: true, chooseSurface: () => surface, drawShadow, drawTile: drawWater },
+    renderer: { usesUnderpaint: true, chooseSurface: () => surface, drawShadow, drawTile: drawWater },
   };
 })();

@@ -8,6 +8,7 @@
   const center = size / 2;
   const radius = 25.6;
   const tileScale = .994 * size / (2 * radius);
+  const layout = "staggered";
   const glassIndex = 1.51;
   const orientationCount = 18;
   const neutralGround = { base: [220, 216, 209], dx: 0, dy: 0 };
@@ -345,11 +346,11 @@
       ctx.drawImage(shadowSprite(tile.color, tile.light, underpaint), 0, 0);
       ctx.drawImage(marbleSprite(tile.color, tile.index % orientationCount, tile.light, underpaint), 0, 0);
       return canvas;
-    }, palette);
+    }, palette, { layout, scale: tileScale });
   }
 
   window.MosaicMarbleMaterial = {
     id: "marble", label: "弹珠", preview: previewMarbles,
-    renderer: { layout: "staggered", usesUnderpaint: true, chooseSurface: () => clearGlass, drawShadow, drawTile: drawMarble },
+    renderer: { layout, usesUnderpaint: true, chooseSurface: () => clearGlass, drawShadow, drawTile: drawMarble },
   };
 })();

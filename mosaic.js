@@ -1,9 +1,9 @@
 (() => {
   "use strict";
 
-  const version = "1.3.49";
+  const version = "1.3.52";
   const DETAIL = 10;
-  // 圆片错开半格时按相切距离排，正方宝石转成菱形后只需半格排距。
+  // 圆片错开半格时按相切距离排，正方形转成菱形时只需半格排距。
   const ROW_PITCH = { staggered: Math.sqrt(3) / 2, diagonal: .5 };
   const INK = [
     [230, 226, 212], [214, 215, 207], [180, 183, 198],
@@ -1082,20 +1082,22 @@
     return { ...common, palette, appearance, focusFrom: bases.length };
   }
 
-  function* staggeredTiles(prepared, rowRatio) {
+  function* tilesForLayout(prepared, rowRatio, pitchScale) {
+    const key = [rowRatio, pitchScale].join("/");
     let appearances = tileAppearance.get(prepared);
     if (!appearances) tileAppearance.set(prepared, appearances = new Map());
-    if (appearances.has(rowRatio)) return appearances.get(rowRatio);
+    if (appearances.has(key)) return appearances.get(key);
     let sampling = tileSampling.get(prepared.cells);
     if (!sampling) tileSampling.set(prepared.cells, sampling = new Map());
     const { image, size, mode, accent, scatter, palette, focusFrom } = prepared;
-    if (!sampling.has(rowRatio)) {
-      // 色板与遮盖纹理继续共用。错排的每一片在实际落点取色和估算受光。
-      const grid = gridFor(image, size, rowRatio);
-      const cells = yield* sampleImage(image, grid, size);
-      sampling.set(rowRatio, { grid, cells, lighting: estimateLighting(cells, grid) });
+    if (!sampling.has(key)) {
+      // 色板与遮盖纹理继续共用。排距改变后在每片实际落点取色和估算受光。
+      const cellSize = size * pitchScale;
+      const grid = gridFor(image, cellSize, rowRatio);
+      const cells = yield* sampleImage(image, grid, cellSize);
+      sampling.set(key, { grid, cells, lighting: estimateLighting(cells, grid) });
     }
-    const sampled = sampling.get(rowRatio);
+    const sampled = sampling.get(key);
     const { grid, cells } = sampled;
     const strength = accent / 100;
     const spread = scatter / 100;
@@ -1106,14 +1108,16 @@
       : naturalTiles(arranged.map(cell => cell && naturalColor(cell, strength, spread)),
         cells, arranged, grid, spread, palette, focusFrom);
     const layout = { ...sampled, appearance };
-    appearances.set(rowRatio, layout);
+    appearances.set(key, layout);
     return layout;
   }
 
   function* renderSteps(target, prepared, mask, full, showThrough, renderer) {
     const { image, palette, scatter, cover } = prepared;
     const rowRatio = ROW_PITCH[renderer.layout] ?? 1;
-    const layout = rowRatio === 1 ? prepared : yield* staggeredTiles(prepared, rowRatio);
+    const pitchScale = renderer.pitchScale ?? 1;
+    const layout = rowRatio === 1 && pitchScale === 1
+      ? prepared : yield* tilesForLayout(prepared, rowRatio, pitchScale);
     const { grid, cells, appearance, lighting } = layout;
     const { width, height, pitch, cols, rows } = grid;
     const ctx = target.getContext("2d");
@@ -1129,8 +1133,8 @@
     const variation = scatter / 100;
     const transparency = showThrough / 100;
     const elevatedTiles = renderer.drawShadow ? [] : null;
-    const coverWidth = prepared.grid.cols * dx;
-    const coverHeight = prepared.grid.rows * dy;
+    const coverWidth = prepared.grid.cols * prepared.grid.pitch * target.width / width;
+    const coverHeight = prepared.grid.rows * prepared.grid.pitch * target.height / height;
     drawCover(ctx, cover, full ? null : mask, coverWidth, coverHeight, 1 - transparency);
 
     // 表面和实体轮廓分层。透出滑块只调孔和缝的底层，水珠等材质自身的透光仍通过干净底色表现。
@@ -1177,7 +1181,7 @@
           centerX: x * dx, centerY: y * dy,
         };
         if (renderer.usesUnderpaint) {
-          tileData.underpaint = sampleCover(cover, x - .5, y - .5, cells[index].ground.color);
+          tileData.underpaint = sampleCover(cover, x * pitchScale - .5, y * pitchScale - .5, cells[index].ground.color);
         }
         if (elevatedTiles) {
           renderer.drawShadow(paint, tileData);
