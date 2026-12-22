@@ -10,7 +10,7 @@
   const unit = 43;
   const halfSide = .84;
   const rotation = Math.PI / 4;
-  const refractiveIndex = 1.67;
+  const refractiveIndex = 1.77;
   const surface = { opacityBoost: .44 };
   const sprites = new Map();
   const lighting = new Map();
@@ -23,14 +23,14 @@
     const join = (outer, inner) => outer.map((point, i) =>
       plane(point, outer[(i + 1) % outer.length], inner[i]));
 
-    // 大桌面、两圈平行的长刻面和截角来自祖母绿式阶梯切工。底部也保留阶梯面以形成体色深浅。
+    // 大桌面、两圈平行的长刻面和截角来自祖母绿式阶梯切工。略收桌面、加高冠部与亭部以增强火彩与镜廊层次。
     const top = ring(1, 0);
-    const shoulder = ring(.85, .12);
-    const table = ring(.66, .19);
+    const shoulder = ring(.84, .13);
+    const table = ring(.62, .21);
     const girdle = ring(1, -.035);
-    const pavilion = ring(.74, -.275);
-    const inner = ring(.42, -.479);
-    const culet = ring(.075, -.598);
+    const pavilion = ring(.72, -.30);
+    const inner = ring(.40, -.52);
+    const culet = ring(.06, -.65);
     const crown = [plane(...table.slice(0, 3)), ...join(top, shoulder), ...join(shoulder, table)];
     const sides = join(top, girdle);
     const faces = [...crown, ...sides, ...join(girdle, pavilion), ...join(pavilion, inner),
@@ -88,25 +88,39 @@
     const surface = optics.crownRays.map(([x, y, z]) => {
       const along = x * hx + y * hy;
       const across = y * hx - x * hy;
-      return (1 - ease((Math.abs(along - .69) - .13) / .22))
-        * (1 - ease((Math.abs(across) - .28) / .37)) * ease((z - .09) / .52);
+      const mainGlint = (1 - ease((Math.abs(along - .67) - .11) / .16))
+        * (1 - ease((Math.abs(across) - .26) / .28)) * ease((z - .10) / .48);
+      const rimGlint = .45 * (1 - ease((Math.abs(along + .52) - .08) / .14))
+        * (1 - ease((Math.abs(across) - .30) / .24)) * ease((z - .08) / .48);
+      return Math.max(mainGlint, rimGlint);
     });
-    const map = new Float32Array(optics.pixels.length * 2);
+    const map = new Float32Array(optics.pixels.length * 3);
     for (const [i, { x, y, exit }] of optics.pixels.entries()) {
       const [rx, ry, rz] = exit?.ray ?? [0, 0, -1];
       const along = rx * hx + ry * hy;
       const across = ry * hx - rx * hy;
-      const floorX = x * hx + y * hy + along * .34;
-      const floorY = y * hx - x * hy + across * .34;
-      const floorLight = .33 + .21 * floorX;
-      const window = (1 - ease((Math.abs(along - .48) - .20) / .30))
-        * (1 - ease((Math.abs(across) - .37) / .61)) * ease((rz + .13) / .85);
-      const softFill = .27 * ease((-along + .23) / 1.1) * ease((rz + .12) / .64);
-      // 穿过台面向下的光路会接到底面漫反射，让大桌面也有同色的透亮过渡。
-      const throughFill = .29 * (1 - ease((Math.abs(floorX + .28) - .08) / .62))
-        * (1 - ease((Math.abs(floorY) - .22) / .69)) * ease((-rz - .10) / .83);
-      map[i * 2] = lerp(floorLight, .26 + softFill, ease((rz + .2) / .48)) * (.65 + .35 * (exit?.weight ?? .4));
-      map[i * 2 + 1] = (window + throughFill) * (.60 + .40 * (exit?.weight ?? .4));
+      const floorX = x * hx + y * hy + along * .36;
+      const floorY = y * hx - x * hy + across * .36;
+
+      // 阶梯切工桌面下的“镜廊”明暗交错（参考红/蓝宝石实拍的亭部返光与丝绒暗域对比）
+      const cheb = Math.max(Math.abs(x), Math.abs(y));
+      const stepRing = Math.abs(Math.sin(cheb * 13.5));
+      const windmill = Math.abs(Math.sin(Math.atan2(y, x) * 4 + (along > 0 ? .35 : -.35)));
+      const tableMask = ease((.56 - cheb) / .14);
+      const hallContrast = lerp(1, .78 + .44 * stepRing * (.45 + .55 * windmill), tableMask * .80);
+
+      const floorLight = (.34 + .24 * floorX) * hallContrast;
+      const window = (1 - ease((Math.abs(along - .46) - .17) / .24))
+        * (1 - ease((Math.abs(across) - .34) / .50)) * ease((rz + .14) / .78);
+      const counterFlash = .56 * (1 - ease((Math.abs(along + .38) - .12) / .22))
+        * (1 - ease((Math.abs(across - .24) - .08) / .34)) * ease((rz + .10) / .78);
+      const softFill = .28 * ease((-along + .22) / 1.0) * ease((rz + .12) / .62);
+      const throughFill = .26 * (1 - ease((Math.abs(floorX + .18) - .06) / .54))
+        * (1 - ease((Math.abs(floorY) - .18) / .56)) * ease((-rz - .08) / .80) * hallContrast;
+      const weight = exit?.weight ?? .38;
+      map[i * 3] = lerp(floorLight, .26 + softFill, ease((rz + .2) / .46)) * (.62 + .38 * weight);
+      map[i * 3 + 1] = (window + counterFlash + throughFill) * (.58 + .42 * weight);
+      map[i * 3 + 2] = (window + counterFlash) * (.48 + .52 * weight);
     }
     const result = { map, surface };
     lighting.set(direction, result);
@@ -123,35 +137,42 @@
     const angle = DEFAULT_LIGHT_ANGLE + direction * LIGHT_ANGLE_STEP;
     const { map, surface: reflection } = lightMap(direction);
     const scene = level / (LIGHT_SCENE_LEVELS - 1);
-    const beam = ease((scene - .24) / .76);
+    const beam = ease((scene - .20) / .80);
     const shade = 1 - ease((scene - .14) / .62);
     const peak = Math.max(1, ...pigment);
     const chroma = ease((peak - Math.min(...pigment) - 8) / 106);
     const pale = ease((luminance(pigment) - 121) / 116);
-    const clearTint = pigment.map(channel => 252 * ((channel + 9) / (peak + 9)) ** .75);
-    const shortColor = mix(pigment, clearTint, .55);
-    const deepColor = mix(pigment, [10, 13, 20], .56 - .20 * chroma + (.09 + .14 * (1 - pale)) * shade);
-    const reflectionTint = mix(clearTint, glintColor, .87);
+    const clearTint = pigment.map(channel => clamp(255 * ((channel + 8) / (peak + 8)) ** .70, 0, 255));
+    const shortColor = mix(pigment, clearTint, .68);
+    // 丝绒感暗域保留色相饱和度，避免发灰发闷或把白钻压黑。
+    const avgPigment = (pigment[0] + pigment[1] + pigment[2]) / 3;
+    const velvetDark = pigment.map(channel => clamp(channel * (.42 + .10 * pale) + Math.max(0, channel - avgPigment) * .20, 0, 255));
+    const deepColor = mix(velvetDark, [14, 16, 24], (.34 - .18 * chroma) * (1 - .35 * pale) + (.08 + .12 * (1 - pale)) * shade);
+    const reflectionTint = mix(clearTint, glintColor, .90);
+    const hotFlash = mix(clearTint, [255, 253, 250], .52 + .18 * pale);
     const gem = makeCanvas(size, size);
     const ctx = gem.getContext("2d");
     const pixels = ctx.createImageData(size, size);
 
     for (const [i, { offset, coverage, facet, exit }] of optics.pixels.entries()) {
-      const depth = clamp(((exit?.travel ?? 2.65) - .45) / 2.30);
-      const transmitted = map[i * 2 + 1] * (.19 + .79 * beam);
-      const ambient = map[i * 2];
-      const fill = .19 + .45 * ambient + .06 * scene;
+      const depth = clamp(((exit?.travel ?? 2.75) - .42) / 2.25);
+      const trans = Math.exp(-depth * (.42 + .48 * chroma));
+      const transmitted = map[i * 3 + 1] * (.24 + .80 * beam);
+      const ambient = map[i * 3];
+      const fill = .22 + .48 * ambient + .07 * scene;
       // 弱光优先压暗出光少、路径长的区域。整颗统一降亮度会抹掉暗处的切面。
-      const facetLight = ease((ambient - .13) / .25);
-      const relief = shade * (lerp(-.25, .19, facetLight) - .16 * depth);
-      const clarity = clamp(fill + transmitted * (.89 - .21 * depth) - (.09 + .16 * chroma) * depth + relief);
-      const glint = reflection[facet] * (.09 + .72 * beam + .09 * shade);
+      const facetLight = ease((ambient - .12) / .24);
+      const relief = shade * (lerp(-.26, .20, facetLight) - .12 * depth);
+      const clarity = clamp((fill + transmitted * (.98 - .16 * depth) + relief) * (.72 + .28 * trans));
+      const fire = clamp(map[i * 3 + 2] * (.28 + .72 * beam), 0, 1);
+      const glint = clamp(reflection[facet] * (.14 + .80 * beam + .08 * shade), 0, 1);
 
-      // 光在彩色晶体里路径越长，体色越浓。只有表面那一小块反光会接近中性色。
+      // 比尔-朗伯衰减 + 亭部高亮火彩 + 冠部玻璃光泽反光。
       for (let ch = 0; ch < 3; ch++) {
         const body = lerp(deepColor[ch], shortColor[ch], clarity);
-        const glow = lerp(body, clearTint[ch], transmitted * (.66 + .17 * pale));
-        pixels.data[offset + ch] = lerp(glow, reflectionTint[ch], glint);
+        const glow = lerp(body, clearTint[ch], transmitted * (.64 + .20 * pale));
+        const sparked = lerp(glow, hotFlash[ch], fire * .44 * (.45 + .55 * chroma + .25 * pale));
+        pixels.data[offset + ch] = lerp(sparked, reflectionTint[ch], glint);
       }
       pixels.data[offset + 3] = 255 * coverage;
     }
