@@ -91,12 +91,12 @@
     const glint = clamp((.34 + variant * .055) * (.76 + illumination * .45) +
       beam * (pearl ? .23 : .10));
 
-    const transmittedShade = mix(tone, [46, 39, 49], .78).map(Math.round).join(",");
-    ctx.fillStyle = "rgba(" + transmittedShade + ", " + (.12 + beam * .09) + ")";
-    ctx.shadowColor = "rgba(" + transmittedShade + ", " + (.27 + beam * .20) + ")";
-    ctx.shadowBlur = lerp(2.9, 2.0, beam);
+    const transmittedShade = mix(tone, [40, 33, 46], .76).map(Math.round).join(",");
+    ctx.fillStyle = "rgba(" + transmittedShade + ", " + (.14 + beam * .10) + ")";
+    ctx.shadowColor = "rgba(" + transmittedShade + ", " + (.32 + beam * .22) + ")";
+    ctx.shadowBlur = lerp(3.4, 2.2, beam);
     const shadowDirection = DEFAULT_LIGHT_ANGLE + angle + Math.PI;
-    const shadowLength = lerp(1.25, 1.90, beam);
+    const shadowLength = lerp(1.65, 2.55, beam);
     ctx.shadowOffsetX = Math.cos(shadowDirection) * shadowLength;
     ctx.shadowOffsetY = Math.sin(shadowDirection) * shadowLength;
     ctx.fill(ring(x, y, outer, inner + 1.05));
@@ -105,43 +105,56 @@
     ctx.translate(x, y);
     ctx.rotate(angle);
     ctx.translate(-x, -y);
-    const side = ctx.createLinearGradient(15, 12, 50, 61);
-    side.addColorStop(0, rgb(mix(tone, [255, 255, 255], .14 + illumination * .15)));
-    side.addColorStop(1, rgb(mix(tone, [24, 21, 39], whiteTile ? .37 : .28)));
+    // 明显加厚圆柱侧壁：让拼豆呈现真实的 3D 短圆管厚度感，不再像扁平垫片。
+    const side = ctx.createLinearGradient(14, 11, 51, 63);
+    side.addColorStop(0, rgb(mix(tone, [255, 255, 255], .22 + illumination * .18)));
+    side.addColorStop(.48, rgb(mix(tone, [28, 24, 42], .10)));
+    side.addColorStop(1, rgb(mix(tone, [20, 17, 34], whiteTile ? .44 : .38)));
     ctx.fillStyle = side;
-    ctx.fill(ring(x, y + .65, outer + .25, inner));
+    ctx.fill(ring(x, y + 1.45, outer + .30, inner));
 
-    const faceShape = ring(x, y, outer - .55, inner + 1.18);
-    const face = ctx.createLinearGradient(16, 13, 53, 57);
-    face.addColorStop(0, rgb(mix(faceTone, [250, 253, 255], .055 + glint * .10)));
-    face.addColorStop(.53, rgb(faceTone));
-    face.addColorStop(1, rgb(mix(faceTone, [24, 21, 39], .12 + beam * .025 + (whiteTile ? .04 : 0))));
+    // 外倒角圆润隆起顶面：受光侧提亮、背光侧柔和过渡，并用径向微弧模拟注塑塑料圆润感。
+    const faceShape = ring(x, y, outer - .45, inner + 1.85);
+    const face = ctx.createLinearGradient(15, 12, 54, 58);
+    face.addColorStop(0, rgb(mix(faceTone, [255, 255, 255], .16 + glint * .16)));
+    face.addColorStop(.42, rgb(mix(faceTone, [255, 255, 255], .04)));
+    face.addColorStop(.68, rgb(mix(faceTone, [24, 21, 39], .05)));
+    face.addColorStop(1, rgb(mix(faceTone, [22, 19, 36], .22 + beam * .04 + (whiteTile ? .04 : 0))));
     ctx.fillStyle = face;
     ctx.fill(faceShape);
 
-    const innerEdge = ctx.createLinearGradient(28, 22, 42, 47);
-    innerEdge.addColorStop(0, rgb(mix(tone, [24, 19, 34], .45 + beam * .055)));
-    innerEdge.addColorStop(.54, rgb(mix(tone, [35, 27, 48], .18)));
-    innerEdge.addColorStop(1, rgb(mix(tone, [248, 252, 255], .25 + illumination * .26)));
-    ctx.fillStyle = innerEdge;
-    ctx.fill(ring(x, y, inner + 1.45, inner - .28));
+    // 柔和的环面微高光（模拟塑料蜡质漫反射质感）
+    const crest = ctx.createRadialGradient(x - 4.5, y - 4.5, inner + 1.5, x, y, outer);
+    crest.addColorStop(0, "rgba(255, 255, 255, 0)");
+    crest.addColorStop(.45, `rgba(255, 255, 255, ${.10 + .12 * illumination})`);
+    crest.addColorStop(.78, `rgba(255, 255, 255, ${.06 + .06 * illumination})`);
+    crest.addColorStop(1, "rgba(20, 18, 30, .14)");
+    ctx.fillStyle = crest;
+    ctx.fill(faceShape);
 
-    // 外倒角朝外，孔壁朝内，所以同一束光分别在圆片两侧留下亮弧。
-    // 上方已按照片的光源方向旋转，这里只保留小幅材质差异。
+    // 加深加宽内孔管壁：左上背光深暗、右下受光微亮，一眼看出中空立体纵深。
+    const innerEdge = ctx.createLinearGradient(26, 20, 44, 49);
+    innerEdge.addColorStop(0, rgb(mix(tone, [18, 14, 28], .62 + beam * .08)));
+    innerEdge.addColorStop(.48, rgb(mix(tone, [30, 23, 44], .28)));
+    innerEdge.addColorStop(1, rgb(mix(tone, [252, 254, 255], .34 + illumination * .30)));
+    ctx.fillStyle = innerEdge;
+    ctx.fill(ring(x, y, inner + 2.35, inner - .32));
+
+    // 外倒角与内孔唇边清晰利落的塑料高光弧
     const highlightAngle = DEFAULT_LIGHT_ANGLE + (variant - 3.5) * .04;
     strokeRim(ctx, {
-      x, y, radius: outer - 1.15, angle: highlightAngle,
-      spread: .69 + illumination * .21 + (variant % 3) * .04,
-      width: .95 + glint * .72,
-      color: mix(tone, [255, 253, 248], isAccent ? .74 : .95),
-      strength: (.23 + glint * .45 + beam * .22) * (isAccent ? .72 : 1),
+      x, y, radius: outer - 1.65, angle: highlightAngle,
+      spread: .76 + illumination * .22 + (variant % 3) * .04,
+      width: 1.45 + glint * 1.15,
+      color: mix(tone, [255, 254, 250], isAccent ? .86 : .97),
+      strength: (.38 + glint * .50 + beam * .24) * (isAccent ? .82 : 1),
     });
     strokeRim(ctx, {
-      x, y, radius: inner + .70, angle: highlightAngle + Math.PI + .09,
-      spread: .60 + illumination * .18,
-      width: .77 + illumination * .54,
-      color: mix(tone, [248, 252, 255], isAccent ? .78 : .95),
-      strength: (.19 + glint * .34 + illumination * .24 + (pearl ? beam * .08 : 0)) * (isAccent ? .85 : 1),
+      x, y, radius: inner + 1.05, angle: highlightAngle + Math.PI + .08,
+      spread: .66 + illumination * .20,
+      width: 1.05 + illumination * .70,
+      color: mix(tone, [250, 253, 255], isAccent ? .84 : .96),
+      strength: (.30 + glint * .38 + illumination * .26 + (pearl ? beam * .10 : 0)) * (isAccent ? .90 : 1),
     });
 
     sprites.set(key, canvas);

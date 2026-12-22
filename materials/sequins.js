@@ -16,7 +16,7 @@
   const facetStep = 2 * Math.PI / facetCount;
   const cupDepth = 3.15;
   const bottomAreaScale = 2 / 3;
-  const tilts = [.06, .17, .09, .23, .10, .29, .15, .12];
+  const tilts = [.02, .05, .03, .08, .04, .10, .05, .03];
 
   function chooseSurface({ isAccent, col, row }) {
     if (isAccent) return colored;
@@ -77,28 +77,56 @@
   });
 
   function sampleStudio(normalX, normalY, hx, hy) {
-    // 视线沿 +Z。把视线围绕归一化面法线反射，再把光线投影到光源的两个轴上。
+    // 统一主光方向的金属反射响应：去掉杂乱的灰蓝色补光框，让相邻亮片反光整齐闪亮。
     const factor = 2 / (1 + normalX ** 2 + normalY ** 2);
     const reflectedX = normalX * factor;
     const reflectedY = normalY * factor;
     const along = reflectedX * hx + reflectedY * hy;
     const across = reflectedY * hx - reflectedX * hy;
-    // 矩形柔光箱有一段亮度平台和柔边。斜面反到光箱时整块亮起来，折线处分界。
-    const key = (1 - ease((Math.abs(along - .53) - .18) / .17)) *
-      (1 - ease((Math.abs(across) - .30) / .24));
-    const fill = (1 - ease((Math.abs(along + .37) - .12) / .24)) *
-      (1 - ease((Math.abs(across) - .42) / .30));
+    const key = (1 - ease((Math.abs(along - .46) - .18) / .28)) *
+      (1 - ease((Math.abs(across) - .36) / .38));
+    const fill = ease((along + .55) / 1.1) * .45;
     return { key, fill };
   }
 
   function reflectedTone(pigment, foilTint, { key, fill }, direct, reflectivity) {
-    // 金属暗面反到摄影棚暗区，光箱映到的面才接近银白。彩色镀膜在亮处仍带原来的色相。
-    const shade = (.18 + .55 * direct) * (1 - Math.max(key, fill * .58));
-    const base = mix(pigment, [19, 20, 34], shade);
-    const bounceTint = mix(foilTint, [205, 221, 241], .54);
-    const bounce = mix(base, bounceTint, fill * (.68 + .32 * reflectivity) * (.12 + .45 * direct));
-    const highlight = mix(foilTint, [255, 252, 244], .65 + .18 * key * direct);
-    return mix(bounce, highlight, key * (.56 + .44 * reflectivity) * (.13 + .85 * direct));
+    // 暗面保留饱满的金属体色（不再压到死灰黑，避免浅色亮片变泥色）。
+    const avg = (pigment[0] + pigment[1] + pigment[2]) / 3;
+    const metalDark = pigment.map(channel => Math.max(0, Math.min(255, channel * .68 + Math.max(0, channel - avg) * .16)));
+    const shade = (.08 + .26 * direct) * (1 - Math.max(key, fill * .70));
+    const base = mix(pigment, metalDark, shade);
+    const sheen = mix(base, foilTint, fill * (.32 + .24 * reflectivity) * (.25 + .55 * direct));
+    const highlight = mix(foilTint, [255, 255, 252], .78 + .18 * key * direct);
+    return mix(sheen, highlight, key * (.62 + .38 * reflectivity) * (.20 + .80 * direct));
+  }
+
+  function drawStarGlint(ctx, x, y, radius, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius * .85);
+    glow.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+    glow.addColorStop(.35, `rgba(255, 254, 248, ${alpha * .52})`);
+    glow.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * .85, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 细利十字星芒：只点缀在强光亮片最亮棱角上，营造真实“闪亮”感。
+    const inner = radius * .14;
+    ctx.beginPath();
+    ctx.moveTo(0, -radius);
+    ctx.lineTo(inner, -inner);
+    ctx.lineTo(radius, 0);
+    ctx.lineTo(inner, inner);
+    ctx.lineTo(0, radius);
+    ctx.lineTo(-inner, inner);
+    ctx.lineTo(-radius, 0);
+    ctx.lineTo(-inner, -inner);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, alpha * 1.15)})`;
+    ctx.fill();
+    ctx.restore();
   }
 
   function sequinSprite(color, variant, { level, bearing }, { reflectivity }) {
@@ -152,33 +180,39 @@
     ctx.fillStyle = floor;
     ctx.fill(bottom);
 
-    ctx.lineWidth = .83;
-    ctx.strokeStyle = rgb(mix(foilTint, [255, 253, 248], .73));
+    ctx.lineWidth = .92;
+    ctx.strokeStyle = rgb(mix(foilTint, [255, 254, 250], .84));
     for (const { crease, light: reflect } of litCreases) {
-      ctx.globalAlpha = reflect * .43;
+      ctx.globalAlpha = reflect * .62;
       ctx.stroke(crease);
     }
     ctx.globalAlpha = 1;
 
     const edge = ctx.createLinearGradient(center + rimRadius * hx, center + rimRadius * hy,
       center - rimRadius * hx, center - rimRadius * hy);
-    edge.addColorStop(0, `rgba(255, 253, 245, ${.27 + .43 * direct * reflectivity})`);
-    edge.addColorStop(.47, "rgba(248, 247, 252, .06)");
-    edge.addColorStop(1, `rgba(28, 28, 39, ${.19 + .12 * direct})`);
+    edge.addColorStop(0, `rgba(255, 255, 250, ${.42 + .52 * direct * reflectivity})`);
+    edge.addColorStop(.45, "rgba(252, 252, 255, .14)");
+    edge.addColorStop(1, `rgba(38, 36, 52, ${.16 + .08 * direct})`);
     ctx.strokeStyle = edge;
-    ctx.lineWidth = .94;
+    ctx.lineWidth = 1.05;
     ctx.stroke(rim);
 
     // 穿线孔只有很窄的孔壁，孔心透出贴片下面的底色。
     const lip = ctx.createLinearGradient(center + 4 * hx, center + 4 * hy, center - 4 * hx, center - 4 * hy);
-    lip.addColorStop(0, rgb(mix(bottomTone, [27, 30, 46], .64)));
-    lip.addColorStop(1, rgb(mix(bottomTone, [251, 251, 249], .25 + .37 * direct)));
+    lip.addColorStop(0, rgb(mix(bottomTone, [27, 30, 46], .58)));
+    lip.addColorStop(1, rgb(mix(bottomTone, [255, 255, 252], .32 + .42 * direct)));
     ctx.strokeStyle = lip;
-    ctx.lineWidth = 2.25;
+    ctx.lineWidth = 2.15;
     ctx.stroke(hole);
     ctx.globalCompositeOperation = "destination-out";
     ctx.fillStyle = "#000";
     ctx.fill(hole);
+    ctx.globalCompositeOperation = "source-over";
+
+    // 高反光亮片在强光下点缀干净的星芒闪光（错落分布在部分片角，不花不乱）
+    if (reflectivity >= .9 && direct > .25 && variant % 2 === 0) {
+      drawStarGlint(ctx, center + hx * 19, center + hy * 19, 10 + 7 * direct, .62 + .34 * direct);
+    }
 
     sprites.set(key, canvas);
     return canvas;
