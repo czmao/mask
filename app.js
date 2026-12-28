@@ -217,6 +217,7 @@
     const options = [];
     const samples = new Map();
     let sampleKey = "";
+    let currentPalette = [];
 
     function labelSample(canvas) {
       canvas.className = "material-sample";
@@ -229,6 +230,7 @@
       const key = palette.map(({ color, isAccent }) => `${rgb(color)}/${Number(isAccent)}`).join("|");
       if (key === sampleKey) return;
       sampleKey = key;
+      currentPalette = palette;
       for (const sample of samples.values()) {
         const canvas = palette.length ? labelSample(sample.material.preview(palette)) : sample.fallback;
         sample.canvas.replaceWith(canvas);
@@ -292,12 +294,22 @@
         const button = document.createElement("button");
         button.type = "button";
         button.className = "material-choice";
-        button.disabled = !material.renderer;
-        if (material.renderer && material.preview) {
+        button.disabled = !material.renderer || Boolean(material.ready);
+        function addSample() {
+          if (!material.renderer || !material.preview) return;
           const fallback = labelSample(material.preview());
-          button.append(fallback);
-          samples.set(material.id, { material, canvas: fallback, fallback });
+          const canvas = currentPalette.length ? labelSample(material.preview(currentPalette)) : fallback;
+          button.prepend(canvas);
+          samples.set(material.id, { material, canvas, fallback });
         }
+        if (material.ready) {
+          material.ready.then(() => {
+            addSample();
+            button.disabled = !material.renderer;
+          }).catch(() => {
+            button.title = "材质资源加载失败";
+          });
+        } else addSample();
         const name = document.createElement("span");
         name.textContent = material.label;
         button.append(name);

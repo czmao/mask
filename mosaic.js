@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.53";
+  const version = "1.3.55";
   const DETAIL = 10;
   // 圆片错开半格时按相切距离排，正方形转成菱形时只需半格排距。
   const ROW_PITCH = { staggered: Math.sqrt(3) / 2, diagonal: .5 };
@@ -1244,7 +1244,7 @@
   window.Mosaic = {
     version, makeCanvas, prepare, render, prepareSteps, renderSteps, luminance, rgb,
     materialTools: {
-      clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample, shadePaleBody,
+      clamp, lerp, mix, hsv, fromHsv, spriteTone, ease, random, makeMaterialSample, shadePaleBody,
       makeFootprint, drawMaterialSprite, drawCenteredSprite,
       LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
     },
