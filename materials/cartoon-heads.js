@@ -10,6 +10,8 @@
   const heads = [];
   const sprites = new Map();
   const shadows = new Map();
+  const arrangements = new WeakMap();
+  const repeatRadius = count > 30 ? 4 : count > 18 ? 3 : count > 9 ? 2 : count > 3 ? 1 : 0;
   const image = new Image();
   image.src = url;
   const ready = image.decode().then(() => {
@@ -103,18 +105,57 @@
     return canvas;
   }
 
-  function headIndex(col, row) {
-    return Math.floor(random(col, row, 812) * heads.length);
+  function arrangeHeads(grid) {
+    if (arrangements.has(grid)) return arrangements.get(grid);
+    const { cols, rows } = grid;
+    const placed = new Uint16Array(cols * rows);
+    const blocked = new Uint32Array(count);
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const location = row * cols + col;
+        const visit = location + 1;
+        const axialColumn = col - Math.ceil(row / 2);
+        let available = count;
+        // 先排完整网格，遮罩只选画哪些格子。按六角网格的距离查找已放置的头像。
+        for (let step = 0; step <= Math.min(row, repeatRadius); step++) {
+          const earlierRow = row - step;
+          const anchor = axialColumn + Math.ceil(earlierRow / 2);
+          const start = Math.max(0, anchor + step - repeatRadius);
+          const end = step ? Math.min(cols - 1, anchor + repeatRadius) : col - 1;
+          for (let otherCol = start; otherCol <= end; otherCol++) {
+            const other = placed[earlierRow * cols + otherCol];
+            if (blocked[other] === visit) continue;
+            blocked[other] = visit;
+            available--;
+          }
+        }
+        let remaining = Math.floor(random(col, row, 812) * available);
+        for (let head = 0; head < count; head++) {
+          if (blocked[head] === visit) continue;
+          if (remaining === 0) {
+            placed[location] = head;
+            break;
+          }
+          remaining--;
+        }
+      }
+    }
+    arrangements.set(grid, placed);
+    return placed;
+  }
+
+  function headIndex({ variant, col, row }) {
+    return variant ?? Math.floor(random(col, row, 812) * heads.length);
   }
 
   function drawHead(ctx, tile) {
-    const index = headIndex(tile.col, tile.row);
+    const index = headIndex(tile);
     const sprite = shadeHead(index, tile.color, tile.light, tile.underpaint.base, tile.variation);
     drawCenteredSprite(ctx, sprite, tile, 1, heads[index].canvas);
   }
 
   function drawShadow(ctx, tile) {
-    const index = headIndex(tile.col, tile.row);
+    const index = headIndex(tile);
     drawCenteredSprite(ctx, shadowSprite(index, tile.light), tile, 1, null);
   }
 
@@ -126,6 +167,9 @@
 
   window.MosaicCartoonMaterial = {
     id: "cartoon-heads", label: "卡通头像", ready, preview,
-    renderer: { layout, usesUnderpaint: true, chooseSurface: () => surface, drawShadow, drawTile: drawHead },
+    renderer: {
+      layout, usesUnderpaint: true, tileVariants: arrangeHeads,
+      chooseSurface: () => surface, drawShadow, drawTile: drawHead,
+    },
   };
 })();

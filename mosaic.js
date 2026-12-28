@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.55";
+  const version = "1.3.56";
   const DETAIL = 10;
   // 圆片错开半格时按相切距离排，正方形转成菱形时只需半格排距。
   const ROW_PITCH = { staggered: Math.sqrt(3) / 2, diagonal: .5 };
@@ -1138,6 +1138,7 @@
     const dy = pitch * target.height / height;
     const usage = Array(palette.length).fill(0);
     const placed = Array(appearance.length).fill(null);
+    const variants = renderer.tileVariants?.(grid);
     const variation = scatter / 100;
     const transparency = showThrough / 100;
     const elevatedTiles = renderer.drawShadow ? [] : null;
@@ -1186,7 +1187,7 @@
         const y = (row + .5) * rowRatio;
         const tileData = {
           color: tone, surface, light, col, row, width: dx, height: dy, variation,
-          centerX: x * dx, centerY: y * dy,
+          centerX: x * dx, centerY: y * dy, variant: variants?.[index],
         };
         if (renderer.usesUnderpaint) {
           tileData.underpaint = sampleCover(cover, x * pitchScale - .5, y * pitchScale - .5, cells[index].ground.color);
