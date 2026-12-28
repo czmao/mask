@@ -5,6 +5,7 @@
   const { lerp, ease, hsv, fromHsv, random, makeMaterialSample, drawCenteredSprite, LIGHT_SCENE_LEVELS,
     LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const { cellSize, count, columns, url } = window.MosaicCartoonAtlas;
+  const headScale = 1.12;
   const surface = { opacityBoost: .94 };
   const heads = [];
   const sprites = new Map();
@@ -150,18 +151,18 @@
   function drawHead(ctx, tile) {
     const index = headIndex(tile);
     const sprite = shadeHead(index, tile.color, tile.light, tile.underpaint.base, tile.variation);
-    drawCenteredSprite(ctx, sprite, tile, 1, heads[index].canvas);
+    drawCenteredSprite(ctx, sprite, tile, headScale, heads[index].canvas);
   }
 
   function drawShadow(ctx, tile) {
     const index = headIndex(tile);
-    drawCenteredSprite(ctx, shadowSprite(index, tile.light), tile, 1, null);
+    drawCenteredSprite(ctx, shadowSprite(index, tile.light), tile, headScale, null);
   }
 
   function preview(palette) {
     const ground = palette?.[0]?.color ?? [246, 244, 239];
     return makeMaterialSample(({ color, index, light }) =>
-      shadeHead(Math.floor(index * heads.length / 18), color, light, ground, .88), palette, { scale: 1 });
+      shadeHead(Math.floor(index * heads.length / 18), color, light, ground, .88), palette, { scale: headScale });
   }
 
   window.MosaicCartoonMaterial = {
