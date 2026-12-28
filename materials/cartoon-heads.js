@@ -5,13 +5,13 @@
   const { lerp, ease, hsv, fromHsv, random, makeMaterialSample, drawCenteredSprite, LIGHT_SCENE_LEVELS,
     LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
   const { cellSize, count, columns, url } = window.MosaicCartoonAtlas;
-  const layout = "staggered";
   const surface = { opacityBoost: .94 };
   const heads = [];
   const sprites = new Map();
   const shadows = new Map();
   const arrangements = new WeakMap();
-  const repeatRadius = count > 30 ? 4 : count > 18 ? 3 : count > 9 ? 2 : count > 3 ? 1 : 0;
+  // 方格扫描时最多已有 2r(r + 1) 个近邻，至少留一款可选。
+  const repeatRadius = [4, 3, 2, 1, 0].find(radius => 2 * radius * (radius + 1) < count);
   const image = new Image();
   image.src = url;
   const ready = image.decode().then(() => {
@@ -114,14 +114,13 @@
       for (let col = 0; col < cols; col++) {
         const location = row * cols + col;
         const visit = location + 1;
-        const axialColumn = col - Math.ceil(row / 2);
+        const start = Math.max(0, col - repeatRadius);
+        const last = Math.min(cols - 1, col + repeatRadius);
         let available = count;
-        // 先排完整网格，遮罩只选画哪些格子。按六角网格的距离查找已放置的头像。
+        // 先排完整网格，遮罩只选画哪些格子。检查周围方格里已经放好的头像。
         for (let step = 0; step <= Math.min(row, repeatRadius); step++) {
           const earlierRow = row - step;
-          const anchor = axialColumn + Math.ceil(earlierRow / 2);
-          const start = Math.max(0, anchor + step - repeatRadius);
-          const end = step ? Math.min(cols - 1, anchor + repeatRadius) : col - 1;
+          const end = step ? last : col - 1;
           for (let otherCol = start; otherCol <= end; otherCol++) {
             const other = placed[earlierRow * cols + otherCol];
             if (blocked[other] === visit) continue;
@@ -162,13 +161,13 @@
   function preview(palette) {
     const ground = palette?.[0]?.color ?? [246, 244, 239];
     return makeMaterialSample(({ color, index, light }) =>
-      shadeHead(Math.floor(index * heads.length / 18), color, light, ground, .88), palette, { layout, scale: 1 });
+      shadeHead(Math.floor(index * heads.length / 18), color, light, ground, .88), palette, { scale: 1 });
   }
 
   window.MosaicCartoonMaterial = {
     id: "cartoon-heads", label: "卡通头像", ready, preview,
     renderer: {
-      layout, usesUnderpaint: true, tileVariants: arrangeHeads,
+      usesUnderpaint: true, tileVariants: arrangeHeads,
       chooseSurface: () => surface, drawShadow, drawTile: drawHead,
     },
   };

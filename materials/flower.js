@@ -142,16 +142,16 @@
   }
 
   function drawFlower(ctx, tile) {
-    // 原方向的瓣尖在半格错排里避开相邻花瓣，保留纸片的凹口和轮廓。
+    // 花心居中。凹口与纸瓣尖角保留原来的形状。
     drawCenteredSprite(ctx, flowerSprite(tile.color, tile.light), tile, size / 104.5, footprint);
   }
 
   function previewFlowers(palette) {
-    return makeMaterialSample(tile => flowerSprite(tile.color, tile.light), palette);
+    return makeMaterialSample(tile => flowerSprite(tile.color, tile.light), palette, { scale: size / 104.5 });
   }
 
   window.MosaicFlowerMaterial = {
     id: "flower", label: "折纸花", preview: previewFlowers,
-    renderer: { layout: "staggered", chooseSurface: () => surface, drawTile: drawFlower },
+    renderer: { chooseSurface: () => surface, drawTile: drawFlower },
   };
 })();
