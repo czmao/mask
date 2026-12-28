@@ -3,7 +3,7 @@
 
   const { makeCanvas, rgb, materialTools } = window.Mosaic;
   const {
-    mix, ease, random, spriteTone, makeMaterialSample, drawCenteredSprite,
+    mix, ease, random, spriteTone, makeMaterialSample, drawCenteredSprite, shadePaleBody,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
@@ -169,6 +169,7 @@
     const ctx = canvas.getContext("2d");
     const light = level / (LIGHT_SCENE_LEVELS - 1);
     const direct = ease((light - .28) / .72);
+    const body = shadePaleBody(pigment, light);
     const angle = DEFAULT_LIGHT_ANGLE + direction * LIGHT_ANGLE_STEP;
     const hx = Math.cos(angle);
     const hy = Math.sin(angle);
@@ -181,7 +182,7 @@
     ctx.shadowOffsetX = -hx * (1.05 + .70 * direct);
     ctx.shadowOffsetY = -hy * (1.05 + .70 * direct);
     ctx.shadowBlur = 2.65;
-    ctx.fillStyle = rgb(mix(pigment, [27, 30, 46], .36));
+    ctx.fillStyle = rgb(mix(body, [27, 30, 46], .36));
     ctx.fill(rim);
     ctx.restore();
 
@@ -189,7 +190,7 @@
     let strongestFacet;
     for (const { path, crease, normalX, normalY, inner, outer } of facets) {
       const studio = sampleStudio(normalX, normalY, hx, hy);
-      const tone = reflectedTone(pigment, foilTint, studio, direct, reflectivity);
+      const tone = reflectedTone(body, foilTint, studio, direct, reflectivity);
       const facet = ctx.createLinearGradient(...outer, ...inner);
       const rimTint = mix(tone, foilTint, .03 + .10 * studio.key * direct);
       const flash = ease((studio.key - .51) / .49) * direct * (.36 + .18 * reflectivity);
@@ -209,7 +210,7 @@
 
     // 浅底也按自己的法线取光。略有倾斜的片子可以让整块六边形接到光箱。
     const floorStudio = sampleStudio(tiltX, tiltY, hx, hy);
-    const bottomTone = reflectedTone(pigment, foilTint, floorStudio, direct, reflectivity);
+    const bottomTone = reflectedTone(body, foilTint, floorStudio, direct, reflectivity);
     const floor = ctx.createLinearGradient(center + 20 * hx, center + 20 * hy,
       center - 20 * hx, center - 20 * hy);
     floor.addColorStop(0, rgb(mix(bottomTone, foilTint, .05 + .12 * floorStudio.fill)));

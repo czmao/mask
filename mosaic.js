@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.52";
+  const version = "1.3.53";
   const DETAIL = 10;
   // 圆片错开半格时按相切距离排，正方形转成菱形时只需半格排距。
   const ROW_PITCH = { staggered: Math.sqrt(3) / 2, diagonal: .5 };
@@ -39,6 +39,14 @@
   const spriteTone = color => color.map(channel => Math.min(255, Math.round(channel / 4) * 4));
   const toneDistance = (a, b) => .88 * (a[0] - b[0]) ** 2 + 1.30 * (a[1] - b[1]) ** 2 +
     .82 * (a[2] - b[2]) ** 2;
+
+  function shadePaleBody(color, light) {
+    // 色板提供体色。浅色材质在弱光下也要承接环境的明暗，反光再由各材质叠上。
+    const pale = ease((luminance(color) - 147) / 86);
+    const shade = 1 - ease((light - .11) / .66);
+    const exposure = 1 - .22 * shade * pale;
+    return color.map(channel => channel * exposure);
+  }
 
   function hsv([r, g, b]) {
     const high = Math.max(r, g, b);
@@ -1236,7 +1244,7 @@
   window.Mosaic = {
     version, makeCanvas, prepare, render, prepareSteps, renderSteps, luminance, rgb,
     materialTools: {
-      clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample,
+      clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample, shadePaleBody,
       makeFootprint, drawMaterialSprite, drawCenteredSprite,
       LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
     },

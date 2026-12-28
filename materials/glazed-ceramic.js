@@ -3,7 +3,7 @@
 
   const { makeCanvas, luminance, rgb, materialTools } = window.Mosaic;
   const {
-    ease, lerp, mix, random, spriteTone, makeMaterialSample, drawCenteredSprite,
+    ease, lerp, mix, random, spriteTone, makeMaterialSample, drawCenteredSprite, shadePaleBody,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const size = 118;
@@ -99,9 +99,9 @@
   }
 
   function ceramicSprite(color, variant, { level, bearing }) {
-    const pigment = spriteTone(color);
+    const swatch = spriteTone(color);
     const direction = (bearing + 16) % 16;
-    const key = [pigment.join(","), variant, level, direction].join("/");
+    const key = [swatch.join(","), variant, level, direction].join("/");
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size >= 700) sprites.delete(sprites.keys().next().value);
 
@@ -109,7 +109,8 @@
     const ctx = canvas.getContext("2d");
     const light = level / (LIGHT_SCENE_LEVELS - 1);
     const direct = ease((light - .16) / .84);
-    const pale = ease((luminance(pigment) - 124) / 115);
+    const pale = ease((luminance(swatch) - 124) / 115);
+    const pigment = shadePaleBody(swatch, light);
     const angle = DEFAULT_LIGHT_ANGLE + direction * LIGHT_ANGLE_STEP;
     const hx = Math.cos(angle);
     const hy = Math.sin(angle);

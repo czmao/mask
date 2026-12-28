@@ -3,7 +3,7 @@
 
   const { makeCanvas, luminance, rgb, materialTools } = window.Mosaic;
   const {
-    clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample, drawMaterialSprite,
+    clamp, lerp, mix, hsv, spriteTone, ease, random, makeMaterialSample, drawMaterialSprite, shadePaleBody,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
@@ -84,9 +84,11 @@
     const illumination = level / (LIGHT_SCENE_LEVELS - 1);
     const angle = direction * LIGHT_ANGLE_STEP;
     const beam = ease((illumination - .34) / .66);
-    const pearlTint = pearl ? mix(pigment, [249, 251, 252], .09 + beam * .59) : pigment;
-    const tone = whiteTile ? mix([206, 215, 224], [252, 253, 255], .66 + illumination * .34) : pearlTint;
-    const pale = ease((luminance(tone) - 152) / 94);
+    const baseTone = whiteTile ? mix([206, 215, 224], [252, 253, 255], .66 + illumination * .34) : pigment;
+    const shadedTone = shadePaleBody(baseTone, illumination);
+    const tone = pearl ? mix(shadedTone, [249, 251, 252], .06 + beam * .62) : shadedTone;
+    const pale = ease((luminance(baseTone) - 152) / 94);
+    const edgeContrast = pale * beam;
     const faceTone = mix(tone, [28, 25, 32], (whiteTile ? .024 : .055) * pale * beam);
     const glint = clamp((.34 + variant * .055) * (.76 + illumination * .45) +
       beam * (pearl ? .23 : .10));
@@ -116,10 +118,10 @@
     // 外倒角圆润隆起顶面：受光侧提亮、背光侧柔和过渡，并用径向微弧模拟注塑塑料圆润感。
     const faceShape = ring(x, y, outer - .45, inner + 1.85);
     const face = ctx.createLinearGradient(15, 12, 54, 58);
-    face.addColorStop(0, rgb(mix(faceTone, [255, 255, 255], .16 + glint * .16)));
+    face.addColorStop(0, rgb(mix(faceTone, [255, 255, 255], .16 + glint * .16 + .10 * edgeContrast)));
     face.addColorStop(.42, rgb(mix(faceTone, [255, 255, 255], .04)));
     face.addColorStop(.68, rgb(mix(faceTone, [24, 21, 39], .05)));
-    face.addColorStop(1, rgb(mix(faceTone, [22, 19, 36], .22 + beam * .04 + (whiteTile ? .04 : 0))));
+    face.addColorStop(1, rgb(mix(faceTone, [22, 19, 36], .22 + beam * .04 + .07 * edgeContrast + (whiteTile ? .04 : 0))));
     ctx.fillStyle = face;
     ctx.fill(faceShape);
 
@@ -145,7 +147,7 @@
     strokeRim(ctx, {
       x, y, radius: outer - 1.65, angle: highlightAngle,
       spread: .76 + illumination * .22 + (variant % 3) * .04,
-      width: 1.45 + glint * 1.15,
+      width: 1.45 + glint * 1.15 + .46 * edgeContrast,
       color: mix(tone, [255, 254, 250], isAccent ? .86 : .97),
       strength: (.38 + glint * .50 + beam * .24) * (isAccent ? .82 : 1),
     });

@@ -1,9 +1,9 @@
 (() => {
   "use strict";
 
-  const { makeCanvas, rgb, materialTools } = window.Mosaic;
+  const { makeCanvas, luminance, rgb, materialTools } = window.Mosaic;
   const {
-    clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, drawCenteredSprite,
+    clamp, lerp, mix, ease, random, spriteTone, makeMaterialSample, drawCenteredSprite, shadePaleBody,
     LIGHT_SCENE_LEVELS, LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE,
   } = materialTools;
   const sprites = new Map();
@@ -75,9 +75,9 @@
   }
 
   function shellSprite(color, variant, { level, bearing }, { sheen }) {
-    const pigment = spriteTone(color);
+    const swatch = spriteTone(color);
     const direction = (bearing + 16) % 16;
-    const key = pigment.join(",") + "/" + variant + "/" + level + "/" + direction + "/" + sheen;
+    const key = swatch.join(",") + "/" + variant + "/" + level + "/" + direction + "/" + sheen;
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size >= 1200) sprites.delete(sprites.keys().next().value);
 
@@ -86,6 +86,8 @@
     const light = level / (LIGHT_SCENE_LEVELS - 1);
     const shine = sheen * (.40 + .60 * light);
     const beam = ease((light - .30) / .70);
+    const pigment = shadePaleBody(swatch, light);
+    const edgeContrast = beam * ease((luminance(swatch) - 152) / 94);
     const angle = DEFAULT_LIGHT_ANGLE + direction * LIGHT_ANGLE_STEP;
     const hx = Math.cos(angle);
     const hy = Math.sin(angle);
@@ -112,9 +114,9 @@
     ctx.fill(outer);
 
     const body = litGradient();
-    body.addColorStop(0, rgb(mix(pigment, [253, 245, 238], .10 + .18 * shine)));
+    body.addColorStop(0, rgb(mix(pigment, [253, 245, 238], .10 + .18 * shine + .08 * edgeContrast)));
     body.addColorStop(.42, rgb(mix(pigment, [226, 232, 229], .08 * shine)));
-    body.addColorStop(1, rgb(mix(pigment, [43, 45, 62], .10 + .09 * beam)));
+    body.addColorStop(1, rgb(mix(pigment, [43, 45, 62], .10 + .09 * beam + .06 * edgeContrast)));
     ctx.fillStyle = body;
     ctx.fill(face);
 
