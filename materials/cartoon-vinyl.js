@@ -5,7 +5,7 @@
   const { lerp, ease, hsv, fromHsv, random, makeMaterialSample, drawCenteredSprite, LIGHT_SCENE_LEVELS,
     LIGHT_ANGLE_STEP, DEFAULT_LIGHT_ANGLE } = materialTools;
 
-  function createCartoonMaterial({ id, label, atlas, scale, tileVariants, sampleIndex }) {
+  function createCartoonMaterial({ id, label, atlas, scale, tileVariants, sampleIndex, flatFrom = atlas.count }) {
     const { cellSize, count, columns, url } = atlas;
     const surface = { opacityBoost: .94 };
     const pieces = [];
@@ -108,22 +108,28 @@
       return variant ?? Math.floor(random(col, row, 812) * pieces.length);
     }
 
+    function surfaceSprite(index, color, light, ground, variation) {
+      // 二维原型直接画原色和线条。软胶居民才按照片受光和跳色重新着色。
+      if (index >= flatFrom) return pieces[index].canvas;
+      return shadePiece(index, color, light, ground, variation);
+    }
+
     function drawPiece(ctx, tile) {
       const index = spriteIndex(tile);
-      const sprite = shadePiece(index, tile.color, tile.light, tile.underpaint.base, tile.variation);
+      const sprite = surfaceSprite(index, tile.color, tile.light, tile.underpaint.base, tile.variation);
       drawCenteredSprite(ctx, sprite, tile, scale, pieces[index].canvas);
     }
 
     function drawShadow(ctx, tile) {
       const index = spriteIndex(tile);
-      drawCenteredSprite(ctx, shadowSprite(index, tile.light), tile, scale, null);
+      if (index < flatFrom) drawCenteredSprite(ctx, shadowSprite(index, tile.light), tile, scale, null);
     }
 
     function preview(palette) {
       const ground = palette?.[0]?.color ?? [246, 244, 239];
       return makeMaterialSample(({ color, index, light }) => {
         const piece = sampleIndex?.(index) ?? Math.floor(index * pieces.length / 18);
-        return shadePiece(piece, color, light, ground, .88);
+        return surfaceSprite(piece, color, light, ground, .88);
       }, palette, { scale });
     }
 
