@@ -3,55 +3,58 @@
 
   const { random } = window.Mosaic.materialTools;
   const atlas = window.MosaicBikiniBottomAtlas;
-  const { residentCount, count } = atlas;
-  // 抱咖啡和抱包裹的红鱼，以及通勤和伸展的蓝鱼，各算同一个居民。
-  const identities = Array.from({ length: count }, (_, index) => index);
-  identities[12] = 2;
-  identities[13] = 4;
+  const { count } = atlas;
   const arrangements = new WeakMap();
-  const samplePieces = [0, 8, 4, 23, 11, 5, 20, 1, 19, 12, 16, 7, 3, 22, 6, 15, 9, 17];
+  // 方格逐行扫描时半径一格最多有四个已占格，半径两格最多十二个。
+  const repeatRadius = count > 12 ? 2 : count > 4 ? 1 : 0;
 
   function arrangeResidents(grid) {
     if (arrangements.has(grid)) return arrangements.get(grid);
     const { cols, rows } = grid;
     const placed = new Uint16Array(cols * rows);
+    const weights = new Float32Array(count);
     const lastSeen = new Uint32Array(count);
 
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
-        const location = row * cols + col;
-        const visit = location + 1;
-        let besideProp = false;
-        for (let dy = 0; dy <= Math.min(2, row); dy++) {
-          const end = Math.min(cols - 1, dy ? col + 2 : col - 1);
-          for (let x = Math.max(0, col - 2); x <= end; x++) {
-            const previous = placed[(row - dy) * cols + x];
-            lastSeen[identities[previous]] = visit;
-            if (dy <= 1 && Math.abs(x - col) <= 1 && previous >= residentCount) besideProp = true;
+        const index = row * cols + col;
+        const left = col > 0 ? placed[index - 1] : -1;
+        const above = row > 0 ? placed[index - cols] : -1;
+        const leftTwo = col > 1 ? placed[index - 2] : -1;
+        const aboveTwo = row > 1 ? placed[index - 2 * cols] : -1;
+        const diagonal = row > 0 && col > 0 ? placed[index - cols - 1] : -1;
+
+        const visit = index + 1;
+        for (let dy = 0; dy <= Math.min(row, repeatRadius); dy++) {
+          const end = Math.min(cols - 1, dy ? col + repeatRadius : col - 1);
+          for (let x = Math.max(0, col - repeatRadius); x <= end; x++) {
+            lastSeen[placed[(row - dy) * cols + x]] = visit;
           }
         }
 
-        // 摆件低频出现，也不在上下左右和对角聚成团。居民的不同动作共用同一个身份。
-        const available = [];
-        if (!besideProp && random(col, row, 934) < .20) {
-          for (let i = residentCount; i < count; i++) {
-            if (lastSeen[identities[i]] !== visit) available.push(i);
-          }
+        // 款数少时用概率降低连着重复的机会，款数足够时排除临近相同角色。
+        let total = 0;
+        for (let figure = 0; figure < count; figure++) {
+          const penalty = .9 * (Number(figure === left) + Number(figure === above)) +
+            .44 * (Number(figure === leftTwo) + Number(figure === aboveTwo)) + .35 * Number(figure === diagonal);
+          weights[figure] = lastSeen[figure] === visit ? 0 : 1 / (1 + penalty);
+          total += weights[figure];
         }
-        if (available.length === 0) {
-          for (let i = 0; i < residentCount; i++) {
-            if (lastSeen[identities[i]] !== visit) available.push(i);
-          }
+        let pick = random(col, row, 935) * total;
+        let figure = 0;
+        while (figure < count - 1 && pick >= weights[figure]) {
+          pick -= weights[figure++];
         }
-        placed[location] = available[Math.floor(random(col, row, 935) * available.length)];
+        placed[index] = figure;
       }
     }
     arrangements.set(grid, placed);
     return placed;
   }
 
+  const sample = arrangeResidents({ cols: 6, rows: 3 });
   window.MosaicBikiniBottomMaterial = window.createMosaicCartoonMaterial({
-    id: "bikini-bottom", label: "比奇堡居民", atlas, scale: 1.08,
-    tileVariants: arrangeResidents, sampleIndex: index => samplePieces[index],
+    id: "bikini-bottom", label: "比奇堡居民", atlas, scale: 1.20,
+    tileVariants: arrangeResidents, sampleIndex: index => sample[index],
   });
 })();
