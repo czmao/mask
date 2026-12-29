@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const version = "1.3.58";
+  const version = "1.3.61";
   const DETAIL = 10;
   // 圆片错开半格时按相切距离排，正方形转成菱形时只需半格排距。
   const ROW_PITCH = { staggered: Math.sqrt(3) / 2, diagonal: .5 };
