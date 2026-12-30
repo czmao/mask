@@ -14,6 +14,7 @@
     "material-selectors",
     "export-dialog", "export-hint", "export-preview", "share-image", "save-file",
   ].map(id => [id, byId(id)]));
+  const defaultScope = "local";
   const defaultMode = "natural";
   const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -26,7 +27,7 @@
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
   let exportPreview = null;
   const state = {
-    image: null, name: "", demo: false, scope: "local", mode: defaultMode, brush: "brush",
+    image: null, name: "", demo: false, scope: defaultScope, mode: defaultMode, brush: "brush",
     material: defaultMaterial,
     original: false, history: [], redo: [], stroke: null, mask: null, maskCtx: null,
     maskRevision: 0, previewCache: new Map(),
@@ -129,7 +130,7 @@
       updatePalette([], []);
       state.maskRevision = 0;
       state.original = false;
-      state.scope = demo ? "local" : "full";
+      state.scope = defaultScope;
       state.history = demo ? [{ kind: "demo" }] : [];
       state.redo = [];
       state.cursor = null;
@@ -151,7 +152,7 @@
       fitCanvas();
       refreshButtons();
       scheduleRender();
-      notice(demo ? "可在示例上试涂，也可以上传自己的照片。" : "照片已打开，可切换到局部涂抹，只覆盖你画过的位置。");
+      notice(demo ? "可在示例上试涂，也可以上传自己的照片。" : "照片已打开。在要覆盖的位置涂抹。");
       if (!demo) URL.revokeObjectURL(url);
     };
     source.onerror = () => {
