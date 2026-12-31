@@ -9,11 +9,12 @@
   const byId = id => document.getElementById(id);
   const ui = Object.fromEntries([
     "preview", "stage", "frame", "cursor", "preview-progress", "empty", "file", "brush", "erase", "undo", "redo",
-    "compare", "clear", "reset", "download", "notice", "photo-name", "photo-size",
+    "compare", "clear", "reset", "fullscreen", "download", "notice", "photo-name", "photo-size",
     "info-divider", "palette", "app-version", ...sliderIds,
     "material-selectors",
-    "export-dialog", "export-hint", "export-preview", "share-image", "save-file",
+    "fullscreen-dialog", "fullscreen-image", "export-dialog", "export-hint", "export-preview", "share-image", "save-file",
   ].map(id => [id, byId(id)]));
+  const outputButtons = [ui.fullscreen, ui.download];
   const defaultScope = "local";
   const defaultMode = "natural";
   const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -32,7 +33,7 @@
     original: false, history: [], redo: [], stroke: null, mask: null, maskCtx: null,
     maskRevision: 0, previewCache: new Map(),
     prepared: null, prepareKey: "", previewBuffer: null, previewRevision: 0, pendingPreview: null,
-    previewTimer: 0, loadId: 0, exportBusy: false, cursor: null,
+    previewTimer: 0, loadId: 0, outputAction: "", cursor: null,
   };
 
   function notice(message = "", isError = false) {
@@ -495,9 +496,11 @@
     ui.compare.setAttribute("aria-label", compareLabel);
     ui.compare.title = compareLabel;
     ui.compare.querySelector("use").setAttribute("href", state.original ? "#i-eye-off" : "#i-eye");
-    ui.download.disabled = !state.image || state.exportBusy;
-    if (state.exportBusy) ui.download.setAttribute("aria-busy", "true");
-    else ui.download.removeAttribute("aria-busy");
+    for (const button of outputButtons) {
+      button.disabled = !state.image || Boolean(state.outputAction);
+      if (state.outputAction === button.id) button.setAttribute("aria-busy", "true");
+      else button.removeAttribute("aria-busy");
+    }
     renderCursor();
   }
 
@@ -715,51 +718,77 @@
     ui.download.focus();
   });
 
-  ui.download.addEventListener("click", async () => {
+  const fullscreenDialog = ui["fullscreen-dialog"];
+  const fullscreenImage = ui["fullscreen-image"];
+  const canShowFullscreen = typeof fullscreenDialog.showModal === "function";
+  if (!canShowFullscreen) ui.fullscreen.hidden = true;
+
+  fullscreenDialog.addEventListener("close", () => {
+    URL.revokeObjectURL(fullscreenImage.src);
+    fullscreenImage.removeAttribute("src");
+    ui.fullscreen.focus({ preventScroll: true });
+  });
+
+  async function renderPng(original = false) {
     const [width, height] = scaledSize(4096);
+    const { image, material: { renderer } } = state;
+    const settings = effectSettings();
+    const cached = original ? null : state.previewCache.get(settings.key)?.canvas;
+    let canvas = cached;
+    if (cached?.width !== width || cached?.height !== height) {
+      canvas = makeCanvas(width, height);
+      if (original) {
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(image, 0, 0, width, height);
+      } else {
+        // 只读取点按时的照片、设置和涂抹，后续编辑不会改动这次输出。
+        const mask = settings.full ? null : makeCanvas(state.mask.width, state.mask.height);
+        if (mask) mask.getContext("2d").drawImage(state.mask, 0, 0);
+        await nextFrame();
+        await nextFrame();
+        const prepared = await runWork(prepareEffect(settings, image));
+        await runWork(renderSteps(canvas, prepared, mask, settings.full, settings.showThrough, renderer));
+      }
+    }
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("PNG encoding failed");
+    return { blob, width, height };
+  }
+
+  async function showOutput(action) {
+    if (!state.image || state.outputAction) return;
+    const fullscreen = action === ui.fullscreen;
     const stem = state.demo ? "示例" : state.name.replace(/\.[^.]+$/, "");
     const filename = stem + "-马赛克.png";
-    state.exportBusy = true;
+    state.outputAction = action.id;
     refreshButtons();
-    notice("正在生成 PNG…");
-
-    function done(blob) {
-      if (blob) {
+    notice(fullscreen ? "正在准备全屏预览…" : "正在生成 PNG…");
+    try {
+      const { blob, width, height } = await renderPng(fullscreen && state.original);
+      if (fullscreen) {
+        fullscreenImage.src = URL.createObjectURL(blob);
+        fullscreenDialog.showModal();
+        notice("");
+      } else {
         notice("已生成 PNG · " + width + " × " + height);
         if (showExportDialog) openPhotoExport(blob, filename);
         else downloadPng(blob, filename);
-      } else {
-        notice("PNG 生成失败，请重新导出。", true);
       }
-      state.exportBusy = false;
+    } catch {
+      notice(fullscreen ? "全屏预览失败，请重试。" : "PNG 生成失败，请重新导出。", true);
+    } finally {
+      state.outputAction = "";
       refreshButtons();
     }
+  }
 
-    try {
-      const settings = effectSettings();
-      const cached = state.previewCache.get(settings.key)?.canvas;
-      if (cached?.width === width && cached.height === height) {
-        cached.toBlob(done, "image/png");
-        return;
-      }
-      const image = state.image;
-      const { renderer } = state.material;
-      // 导出采用点按时的照片、设置和涂抹，后续操作可以继续更新预览。
-      const mask = settings.full ? null : makeCanvas(state.mask.width, state.mask.height);
-      if (mask) mask.getContext("2d").drawImage(state.mask, 0, 0);
-      await nextFrame();
-      await nextFrame();
-      const prepared = await runWork(prepareEffect(settings, image));
-      const exportCanvas = makeCanvas(width, height);
-      await runWork(renderSteps(exportCanvas, prepared, mask, settings.full, settings.showThrough, renderer));
-      exportCanvas.toBlob(done, "image/png");
-    } catch {
-      done(null);
-    }
-  });
+  for (const button of outputButtons) {
+    button.addEventListener("click", () => showOutput(button));
+  }
 
   document.addEventListener("keydown", event => {
-    if (ui["export-dialog"].open || event.target.matches("input, select, textarea, [contenteditable]")) return;
+    if (fullscreenDialog.open || ui["export-dialog"].open || event.target.matches("input, select, textarea, [contenteditable]")) return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey || event.metaKey) {
       if (key === "z" || key === "y") {
